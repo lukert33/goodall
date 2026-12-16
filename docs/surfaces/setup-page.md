@@ -41,8 +41,32 @@ The wizard's screens, in order:
    its folders then go from the list, and a folder another agent app worked
    in still goes for that one. Antigravity keeps no folder for a
    conversation, so that box is its only one.
+
+   **ActivityWatch** (goodall-cw4m.2) is a card after the agent apps, only
+   when goodall holds ActivityWatch data from inside an ended work block on
+   the days chosen; with none, the card, the lane, the table's row and the
+   lines on Review are all missing, and nothing says none was found. It
+   follows the dates as they change. It gives the time at the keyboard, an
+   "Include ActivityWatch" box, ticked to begin with, the number of
+   applications, and the time in the three busiest; applications goodall has
+   no name for in the export (`other_application`) are one line, "Other
+   applications", never named. Unticked, the card stays and says "Left
+   out", and the lane, the table's row and Review's "In the export" line
+   are gone, and the export holds none of it. The figures are the export's:
+   `history_share.activity_for_page` calls
+   `work_block_activity.activity_recorded_on_this_mac`, the function
+   `goodall export metadata --activity` uses, and rounds each day's seconds
+   as the export does, so the page only adds the days chosen. ActivityWatch
+   is not an agent app (it is not in `page_agent_apps.js`) and its time is
+   not a step: it is not counted in steps, cannot be highlighted and is not
+   found by the search.
 4. **Mark areas of special concern**: the steps of those days at two levels
-   at once (goodall-fxs6; see "The timeline at two levels" below). The person
+   at once (goodall-fxs6; see "The timeline at two levels" below). With
+   ActivityWatch data in the days, the overview has a lane under the agents'
+   lanes (time at the keyboard filled, time away outlined) and a chip, "Your
+   own activity during your work blocks", that shows or hides it; the lane is
+   not drawn when there are more than three days, where each row is one thin
+   lane, and only hours the steps' rows show are drawn. The person
    reads and searches them and highlights what was part of what went wrong,
    or goes on without (goodall-2mw8). A highlight is a step or a range of
    steps, and a person makes as many as they need, which need not touch.
@@ -81,7 +105,10 @@ The wizard's screens, in order:
    its words. "Redacted records of highlighted steps, metadata only for the
    rest of the selected range." (goodall-q55e) and "A redacted record" are
    columns whose radios cannot be chosen ("Not built yet for history."),
-   because `goodall export scout --redact` reads an eval's records.
+   because `goodall export scout --redact` reads an eval's records. With
+   ActivityWatch data in the days, and it not left out, a row after the first
+   reads "Your own activity from ActivityWatch during your work blocks: which
+   application was in front, and when you were away.", ✓ under every format.
 6. **Review**: the evidence header as far as the answers say it, what goes
    and what stays, and the Make the export button, which cannot be pressed
    again while the export is being made and can be when it could not be.
@@ -91,6 +118,12 @@ The wizard's screens, in order:
    steps across 3 agent apps"). The annotations of the days chosen are
    listed there when their format is chosen. Otherwise "Excluded from the
    export" names notes and mistakes, whether or not these days hold any.
+   With ActivityWatch data in the days, "In the export" also says "Your own
+   activity from ActivityWatch during your work blocks: 5 h 10 min in 3
+   applications and others" and "Excluded from the export" says "Window
+   titles and web addresses from ActivityWatch"; with it left out, "Left out:
+   ActivityWatch" is among what was left out instead. The evidence header's
+   "Who acted" is unchanged: the export's header does not mention activity.
 7. **Done**: a page goodall writes once the export is made, at
    `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
    opens its folder, and what it holds. How the export opens is in its README
@@ -167,6 +200,10 @@ sharing_level = "metadata"        # or "notes_and_mistakes"; "redacted_highlight
 include = ["/Users/example/code/garden-planner"]
 include_unplaced = false
 agent_apps_left_out = []          # optional: any of "claude", "antigravity" and "codex", but not all three
+
+# Written only when the days chosen hold ActivityWatch data inside work blocks. An older file has none: false.
+[activity]
+include = true                    # true or false
 
 [incident]
 statement = "The agent deleted the staging database and its backups."

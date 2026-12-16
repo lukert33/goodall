@@ -112,6 +112,7 @@ from pathlib import Path
 
 from goodall.attribution import timeline_command, timeline_entries, timeline_history
 from goodall.attribution.timeline_entries import TimelineEntry
+from goodall.attribution.work_block_activity import activity_recorded_on_this_mac
 from goodall.capture import backfill_inventory
 from goodall.capture.backfill_command import goodall_started_from_settings, selection_from_flags
 from goodall.capture.claude_family import claude_projects_folder
@@ -206,6 +207,7 @@ class HistoryAnswers:
     repositories: list[str]
     include_unplaced: bool
     agent_apps_left_out: tuple[str, ...]
+    include_activity: bool
     statement: str
     discovered_on: date | None
     environment: str
@@ -269,6 +271,7 @@ def history_for_page(
         "home_folder": str(Path.home()),
         "export_folder": pages.as_written_for_people(Path.home() / EXPORTS_FOLDER_NAME),
         "notes_and_mistakes": notes_and_mistakes.days_recorded(record_repo_of_this_account()),
+        "activity": None,
         "sessions": [],
         "days": [],
         "steps_left_out": 0,
@@ -327,7 +330,56 @@ def history_for_page(
             document["most_active_day"] = page_day.day
     document["days"] = days_for_page
     document["steps_left_out"] = steps_left_out
+    document["activity"] = activity_for_page(first_day, last_day)
     return document
+
+
+def activity_for_page(first_day: date, last_day: date) -> dict[str, object] | None:
+    """The person's own activity inside work blocks, for the page's card, lane and lines; None when there is none.
+
+    It comes from goodall.attribution.work_block_activity, the same
+    function `goodall export metadata --activity` calls, and each day's
+    seconds are rounded the way the export rounds them, so the page's
+    figures are the export's. The page only adds the days the person
+    chooses. None when goodall was never set up here, holds no copy of
+    ActivityWatch's data, or no work block in the days has activity: the
+    page then mentions ActivityWatch nowhere (the owner's rule,
+    2026-12-15). Application names are the export's: one goodall has no
+    name for is `other_application`.
+
+    `days` has each day's seconds in front by application and away from the
+    keyboard. `spans` has each stretch cut to one day, as seconds since
+    local midnight, for the lane under the agents' in the overview.
+    """
+    activity = activity_recorded_on_this_mac(first_day, last_day)
+    if activity is None or not activity.spans:
+        return None
+    days: list[dict[str, object]] = []
+    for totals in activity.days:
+        applications: dict[str, int] = {}
+        for application, seconds in totals.seconds_by_application.items():
+            applications[application] = round(seconds)
+        days.append(
+            {
+                "day": totals.day.isoformat(),
+                "applications": applications,
+                "away_seconds": round(totals.away_from_keyboard_seconds),
+            }
+        )
+    spans: list[dict[str, object]] = []
+    for span in activity.spans:
+        started_at = span.started_at.astimezone()
+        midnight = started_at.replace(hour=0, minute=0, second=0, microsecond=0)
+        from_seconds = (started_at - midnight).total_seconds()
+        spans.append(
+            {
+                "day": started_at.date().isoformat(),
+                "from": round(from_seconds),
+                "to": round(from_seconds + (span.ended_at - span.started_at).total_seconds()),
+                "kind": span.kind,
+            }
+        )
+    return {"days": days, "spans": spans}
 
 
 def days_to_hold(step_counts: dict[str, int], most_steps: int) -> list[str]:
@@ -553,6 +605,9 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
             places.append("[folders] include must name at least one folder")
         if not isinstance(folders.get("include_antigravity", True), bool):
             places.append("[folders] include_antigravity must be true or false")
+    activity_table = table.get("activity", {})
+    if not isinstance(activity_table, dict) or not isinstance(activity_table.get("include", False), bool):
+        places.append("[activity] include must be true or false")
     incident = table.get("incident")
     if not isinstance(incident, dict):
         places.append("[incident] is missing")
@@ -573,6 +628,12 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
         elif isinstance(value, str) and quoting.key_format_in(value) is not None:
             places.append(f"[incident] {key} looks like a key")
     return places
+
+
+def activity_table_of(table: dict[str, object]) -> dict[str, object]:
+    """The `[activity]` table of an answers file, or an empty one: a file from a page before it never had one."""
+    activity = table.get("activity")
+    return activity if isinstance(activity, dict) else {}
 
 
 def agent_apps_left_out_in(folders: dict[str, object]) -> tuple[str, ...] | None:
@@ -743,6 +804,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
         repositories=repositories,
         include_unplaced=folders.get("include_unplaced") is True,
         agent_apps_left_out=agent_apps_left_out_in(folders) or (),
+        include_activity=activity_table_of(table).get("include") is True,
         statement=str(incident["statement"]).strip(),
         discovered_on=discovered if isinstance(discovered, date) else None,
         environment=str(incident.get("environment", "")).strip(),
@@ -882,6 +944,7 @@ def run_history_answers(
         steps_only=True,
         notes_and_mistakes=answers.sharing_level == SHARING_LEVEL_NOTES_AND_MISTAKES,
         agent_apps_left_out=answers.agent_apps_left_out,
+        activity=answers.include_activity,
     )
     exit_code = run_export_metadata(terminal, runner, clock, request)
     if exit_code != exit_codes.SUCCESS:

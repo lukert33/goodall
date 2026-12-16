@@ -136,6 +136,35 @@ function folderTick(id, attribute, ticked, name, sessions) {
     (ticked ? " checked" : "") + '><label for="' + id + '" id="' + id + '-name">' + name + '</label><span class="count" id="' + id + '-help">' + sessions + "</span></div>";
 }
 
+// The ActivityWatch card, drawn only when goodall holds activity from inside a work block on the days chosen
+// (historyActivity is null otherwise). It is not an agent app: its box is its own, and with it unticked the
+// card stays and says "Left out", as an agent app's card does. Applications goodall has no name for are summed
+// in one line that names none.
+function activityCard(activity) {
+  var html = '<div class="found-card"><div class="found-head"><span class="app-name app-activity">ActivityWatch</span><span class="count">' +
+    (activity.left_out ? "Left out" : "<strong>" + durationForPeople(activity.at_the_keyboard_seconds) + "</strong> at the keyboard") + "</span></div>" +
+    folderTick("found-aw", "data-history-activity", !activity.left_out, "Include ActivityWatch", activityApplicationsWords(activity));
+  if (activity.left_out) {
+    return html + "</div>";
+  }
+  html += '<ul class="by-day">';
+  var shown = activity.applications.slice(0, 3);
+  var rest = activity.applications.slice(3);
+  for (var index = 0; index < shown.length; index++) {
+    html += "<li><span>" + escapeHtml(shown[index].name) + "</span><span>" + durationForPeople(shown[index].seconds) + "</span></li>";
+  }
+  var restSeconds = activity.others_seconds;
+  for (var restIndex = 0; restIndex < rest.length; restIndex++) {
+    restSeconds += rest[restIndex].seconds;
+  }
+  if (restSeconds > 0) {
+    var restName = rest.length > 0 && activity.others_seconds === 0 ? countOf(rest.length, "other", "others") : "Other applications";
+    html += "<li><span>" + restName + "</span><span>" + durationForPeople(restSeconds) + "</span></li>";
+  }
+  return html + "</ul>" + '<p class="muted found-note">What you were doing yourself during your work blocks: which application was in front and when you were away. ' +
+    "Window titles and web addresses stay on this Mac.</p></div>";
+}
+
 function foundScreen() {
   var inventory = historyInventory(found(), state.history);
   var counts = historyStepCounts(found(), state.history);
@@ -168,9 +197,19 @@ function foundScreen() {
     }
     html += "</div>";
   }
-  html += problemLine("history.folders") +
-    '<p class="range-total"><strong>' + countOf(counts.total, "step goes", "steps go") + " in the export.</strong> " +
-    "For each one: when it happened, what kind of step it was, and which tool. No prompts, replies or commands.</p>";
+  var activity = historyActivity(found(), state.history);
+  if (activity !== null) {
+    html += activityCard(activity);
+  }
+  html += problemLine("history.folders");
+  if (activity !== null && !activity.left_out) {
+    html += '<p class="range-total"><strong>' + countOf(counts.total, "step", "steps") + " and " + durationForPeople(activity.at_the_keyboard_seconds) +
+      " of your own activity during your work blocks go in the export.</strong> For each step: when it happened, what kind of step it was, and which tool. " +
+      "For your own activity: the application and the times. No prompts, replies, commands or window titles.</p>";
+  } else {
+    html += '<p class="range-total"><strong>' + countOf(counts.total, "step goes", "steps go") + " in the export.</strong> " +
+      "For each one: when it happened, what kind of step it was, and which tool. No prompts, replies or commands.</p>";
+  }
   return html + wizardButtons("found");
 }
 
@@ -395,7 +434,9 @@ function overviewStrip() {
   }
   var searching = historySearchTerms(state.history.search).length > 0;
   var lanes = overview.rows.length <= 3;
-  var html = '<div class="overview' + (lanes ? "" : " compact") + (searching ? " searching" : "") + '">';
+  // The activity's lane is under the agents' lanes, and only where each application has a lane of its own.
+  var withActivity = lanes && overview.has_activity;
+  var html = '<div class="overview' + (lanes ? "" : " compact") + (searching ? " searching" : "") + (withActivity ? " with-activity" : "") + '">';
   for (var rowIndex = 0; rowIndex < overview.rows.length; rowIndex++) {
     var row = overview.rows[rowIndex];
     var ticks = "";
@@ -418,6 +459,13 @@ function overviewStrip() {
         pins += '<span class="pin ' + highlightLook(tick.marked) + '" style="left:' + (100 * tick.x).toFixed(3) + '%" title="Highlight ' + tick.marked + '">' + tick.marked + "</span>";
       }
     }
+    if (withActivity) {
+      for (var laneIndex = 0; laneIndex < row.activity.length; laneIndex++) {
+        var piece = row.activity[laneIndex];
+        ticks += '<rect class="app-activity' + (piece.away ? " away" : "") + '" x="' + (1000 * piece.from).toFixed(1) + '" y="' + (8 + HISTORY_APPLICATIONS.length * 9) +
+          '" width="' + Math.max(1, 1000 * (piece.to - piece.from)).toFixed(1) + '" height="8"></rect>';
+      }
+    }
     var band = "";
     for (var bandIndex = 0; bandIndex < row.windows.length; bandIndex++) {
       var one = row.windows[bandIndex];
@@ -425,7 +473,7 @@ function overviewStrip() {
     }
     html += '<div class="overview-row"><span class="overview-day">' + escapeHtml(dayForPeople(row.day).replace(/ [0-9]{4}$/, "")) + "</span>" +
       '<div class="overview-track" data-overview-day="' + rowIndex + '">' + band +
-      '<svg viewBox="0 0 1000 ' + (lanes ? 35 : 17) + '" preserveAspectRatio="none" aria-hidden="true">' + ticks + "</svg>" + pins +
+      '<svg viewBox="0 0 1000 ' + (lanes ? (withActivity ? 45 : 35) : 17) + '" preserveAspectRatio="none" aria-hidden="true">' + ticks + "</svg>" + pins +
       '<span class="here" hidden></span></div></div>';
   }
   return html + '<div class="overview-row"><span class="overview-day"></span><div class="overview-hours" aria-hidden="true">' + overviewHours(overview) + "</div></div></div>";
@@ -551,6 +599,13 @@ function momentScreen() {
     var shown = !state.history.hidden_applications[name];
     html += '<button class="day-chip' + (shown ? " on" : "") + '" data-action="history-application" data-application="' + name + '" aria-pressed="' + (shown ? "true" : "false") + '">' +
       '<span class="dot ' + applicationClass(name) + '"></span><strong>' + name + "</strong> " + countOf(steps, "step", "steps") + "</button>";
+  }
+  // The person's own activity is shown or hidden like an agent app, but it is not one, and its seconds are not steps.
+  var activity = historyActivityThatGoes(found(), state.history);
+  if (activity !== null) {
+    var activityShown = !state.history.hidden_applications.ActivityWatch;
+    html += '<button class="day-chip' + (activityShown ? " on" : "") + '" data-action="history-application" data-application="ActivityWatch" aria-pressed="' + (activityShown ? "true" : "false") + '">' +
+      '<span class="dot app-activity"></span><strong>Your own activity during your work blocks</strong> ' + durationForPeople(activity.at_the_keyboard_seconds) + "</button>";
   }
   html += "</div></div>" +
     '<div role="img" aria-label="' + escapeHtml(overviewWords()) + '" data-live="history-overview">' + overviewStrip() + "</div></div>" +
@@ -904,6 +959,10 @@ function reviewScreen() {
       leftOut.push(inventory.applications[appIndex].name);
     }
   }
+  var activityHeld = historyActivity(found(), state.history);
+  if (activityHeld !== null && activityHeld.left_out) {
+    leftOut.push("ActivityWatch");
+  }
   // What the person wrote comes first in the export, so it comes first in this list (goodall-kmq9).
   var reviewLists = historyReviewLists(found(), state.history);
   html += '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
@@ -1015,6 +1074,8 @@ function historyChange(target) {
     }
   } else if (target.hasAttribute("data-history-unplaced")) {
     state.history.include_unplaced = target.checked;
+  } else if (target.hasAttribute("data-history-activity")) {
+    state.history.activity_left_out = !target.checked;
   } else if (target.hasAttribute("data-history-agent-app")) {
     state.history.agent_apps_left_out[target.getAttribute("data-history-agent-app")] = !target.checked;
   } else {

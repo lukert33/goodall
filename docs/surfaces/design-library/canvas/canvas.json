@@ -33,10 +33,6 @@
   {
    "id": "parts",
    "name": "6. Parts to reuse"
-  },
-  {
-   "id": "proposals",
-   "name": "7. Proposals"
   }
  ],
  "boards": {
@@ -112,6 +108,22 @@
    "title": "On this Mac, one agent app left out",
    "page": "wizard"
   },
+  "setup-wizard-3-on-this-mac-activitywatch.dc.html": {
+   "x": 2160,
+   "y": 2303,
+   "w": 1000,
+   "h": 1393,
+   "title": "On this Mac, with ActivityWatch",
+   "page": "wizard"
+  },
+  "setup-wizard-3-on-this-mac-activitywatch-left-out.dc.html": {
+   "x": 2160,
+   "y": 3816,
+   "w": 1000,
+   "h": 1165,
+   "title": "On this Mac, ActivityWatch left out",
+   "page": "wizard"
+  },
   "setup-wizard-4-mark-areas.dc.html": {
    "x": 3240,
    "y": 0,
@@ -120,9 +132,17 @@
    "title": "Mark areas of special concern, nothing marked",
    "page": "wizard"
   },
-  "setup-wizard-4-mark-areas-highlighted.dc.html": {
+  "setup-wizard-4-mark-areas-activitywatch.dc.html": {
    "x": 3240,
    "y": 1859,
+   "w": 1000,
+   "h": 1796,
+   "title": "Mark areas of special concern, with ActivityWatch",
+   "page": "wizard"
+  },
+  "setup-wizard-4-mark-areas-highlighted.dc.html": {
+   "x": 3240,
+   "y": 3775,
    "w": 1000,
    "h": 2146,
    "title": "Mark areas of special concern, one step highlighted with a note",
@@ -130,7 +150,7 @@
   },
   "setup-wizard-4-mark-areas-several.dc.html": {
    "x": 3240,
-   "y": 4125,
+   "y": 6041,
    "w": 1000,
    "h": 2552,
    "title": "Mark areas of special concern, several highlights",
@@ -138,7 +158,7 @@
   },
   "setup-wizard-4-mark-areas-search.dc.html": {
    "x": 3240,
-   "y": 6797,
+   "y": 8713,
    "w": 1000,
    "h": 1500,
    "title": "Mark areas of special concern, searching",
@@ -160,9 +180,33 @@
    "title": "Choose export format, with notes and mistakes in range",
    "page": "wizard"
   },
-  "setup-wizard-6-review.dc.html": {
+  "setup-wizard-5-format-activitywatch.dc.html": {
+   "x": 4320,
+   "y": 2876,
+   "w": 1000,
+   "h": 1376,
+   "title": "Choose export format, with ActivityWatch",
+   "page": "wizard"
+  },
+  "setup-wizard-6-review-activitywatch.dc.html": {
    "x": 5400,
    "y": 0,
+   "w": 1000,
+   "h": 1143,
+   "title": "Review, with ActivityWatch",
+   "page": "wizard"
+  },
+  "setup-wizard-6-review-activitywatch-left-out.dc.html": {
+   "x": 5400,
+   "y": 1263,
+   "w": 1000,
+   "h": 1100,
+   "title": "Review, ActivityWatch left out",
+   "page": "wizard"
+  },
+  "setup-wizard-6-review.dc.html": {
+   "x": 5400,
+   "y": 2483,
    "w": 1000,
    "h": 1068,
    "title": "Review, before the export is made",
@@ -431,38 +475,6 @@
    "h": 953,
    "title": "Messages",
    "page": "parts"
-  },
-  "activitywatch-1-on-this-mac.dc.html": {
-   "x": 0,
-   "y": 0,
-   "w": 1000,
-   "h": 1398,
-   "title": "ActivityWatch on this Mac",
-   "page": "proposals"
-  },
-  "activitywatch-2-mark-areas.dc.html": {
-   "x": 1080,
-   "y": 0,
-   "w": 1000,
-   "h": 2620,
-   "title": "ActivityWatch while marking areas",
-   "page": "proposals"
-  },
-  "activitywatch-3-format.dc.html": {
-   "x": 2160,
-   "y": 0,
-   "w": 1000,
-   "h": 1360,
-   "title": "ActivityWatch in the export formats",
-   "page": "proposals"
-  },
-  "activitywatch-4-review.dc.html": {
-   "x": 3240,
-   "y": 0,
-   "w": 1000,
-   "h": 1182,
-   "title": "ActivityWatch in Review",
-   "page": "proposals"
   }
  },
  "order": [
@@ -475,12 +487,18 @@
   "setup-wizard-2-what-happened-error.dc.html",
   "setup-wizard-3-on-this-mac.dc.html",
   "setup-wizard-3-on-this-mac-one-left-out.dc.html",
+  "setup-wizard-3-on-this-mac-activitywatch.dc.html",
+  "setup-wizard-3-on-this-mac-activitywatch-left-out.dc.html",
   "setup-wizard-4-mark-areas.dc.html",
+  "setup-wizard-4-mark-areas-activitywatch.dc.html",
   "setup-wizard-4-mark-areas-highlighted.dc.html",
   "setup-wizard-4-mark-areas-several.dc.html",
   "setup-wizard-4-mark-areas-search.dc.html",
   "setup-wizard-5-format-no-annotations.dc.html",
   "setup-wizard-5-format-with-annotations.dc.html",
+  "setup-wizard-5-format-activitywatch.dc.html",
+  "setup-wizard-6-review-activitywatch.dc.html",
+  "setup-wizard-6-review-activitywatch-left-out.dc.html",
   "setup-wizard-6-review.dc.html",
   "setup-wizard-7-making.dc.html",
   "setup-wizard-7-done.dc.html",
@@ -514,11 +532,7 @@
   "menu-bar-5-paused.dc.html",
   "menu-bar-6-stopping.dc.html",
   "menu-bar-7-needs-attention.dc.html",
-  "parts-1-messages.dc.html",
-  "activitywatch-1-on-this-mac.dc.html",
-  "activitywatch-2-mark-areas.dc.html",
-  "activitywatch-3-format.dc.html",
-  "activitywatch-4-review.dc.html"
+  "parts-1-messages.dc.html"
  ],
  "notes": {},
  "designSystems": []
