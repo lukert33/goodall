@@ -11,7 +11,10 @@ and capture may not import attribution (AGENTS.md, invariant 8). It is
 standard library only, so the hook path may use it (invariant 7).
 
 Called by goodall.capture (the work block's sentences and notifications, the
-telemetry receiver's start problem) and goodall.attribution.timeline_gaps.
+telemetry receiver's start problem), goodall.attribution.timeline_gaps, and,
+for a timeout in a sentence (`written_out_seconds`, the one function for a
+number of seconds), goodall.core.runner, goodall.setup.secrets_manager and
+goodall.capture.telemetry_receivers.
 """
 
 from datetime import timedelta
@@ -32,13 +35,6 @@ def describe_time(duration: timedelta) -> str:
     if minutes == 0:
         return counted(hours, "hour")
     return f"{counted(hours, 'hour')} and {counted(minutes, 'minute')}"
-
-
-def describe_seconds(seconds: float) -> str:
-    """A number of seconds for a sentence, such as a command's timeout: `1 second`, `0.5 seconds`."""
-    if seconds == 1:
-        return "1 second"
-    return f"{seconds:g} seconds"
 
 
 def counted(count: int, unit: str) -> str:

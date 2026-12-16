@@ -11,7 +11,6 @@ import pytest
 
 from goodall.core.durations import (
     counted,
-    describe_seconds,
     describe_time,
     written_out,
     written_out_seconds,
@@ -32,13 +31,6 @@ def test_a_time_in_a_sentence_is_written_out_in_words() -> None:
 def test_a_time_under_a_minute_is_under_a_minute_not_zero_minutes() -> None:
     assert describe_time(timedelta(0)) == "under a minute"
     assert describe_time(timedelta(seconds=59)) == "under a minute"
-
-
-def test_a_number_of_seconds_is_written_out_singular_or_plural() -> None:
-    assert describe_seconds(1) == "1 second"
-    assert describe_seconds(5) == "5 seconds"
-    assert describe_seconds(5.0) == "5 seconds"
-    assert describe_seconds(0.5) == "0.5 seconds"
 
 
 @pytest.mark.parametrize(
