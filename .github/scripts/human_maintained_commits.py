@@ -31,6 +31,13 @@ Design decisions a reader would otherwise have to reverse-engineer:
   once main moves on, and its trailer would fail a pull request that never
   touched the folder. A merge whose copy differs from every parent is a real
   edit made inside the merge, and is still judged.
+- Judging commits is not enough. git's history listing skips a merge whose
+  folder matches a parent, so `git merge -s ours main` after the owner edited
+  a brief hides a merge that puts the old text back. So the check also
+  compares the folder at the head with the folder at the merge base of base
+  and head. Each file that differs must be explained by a commit in the pull
+  request that is not a merge and has no `Co-Authored-By` trailer (the
+  owner's own); otherwise the check fails and names the file.
 - Standard library only, and it calls `subprocess` directly. This file is
   repository tooling, not part of the `goodall` package, so the package's
   runner gateway (AGENTS.md invariant 9) does not apply to it.
@@ -81,6 +88,31 @@ def merge_only_took_in_a_parent(commit_id: str) -> bool:
     return False
 
 
+def files_changed_without_the_owner(base: str, head: str) -> tuple[bool, list[str]]:
+    """Return (succeeded, files in the folder that differ from the merge base
+    and that no owner-only, non-merge commit in the pull request touched)."""
+    succeeded, merge_base = run_git(["merge-base", base, head])
+    if not succeeded:
+        return False, []
+    merge_base = merge_base.split()[0]
+    succeeded, output = run_git(["diff", "--name-only", merge_base, head, "--", PROTECTED_FOLDER])
+    if not succeeded:
+        return False, []
+    unexplained: list[str] = []
+    for path in output.splitlines():
+        succeeded, commits = run_git(["log", "--no-merges", "--format=%H", f"{merge_base}..{head}", "--", path])
+        if not succeeded:
+            return False, []
+        explained = False
+        for commit_id in commits.split():
+            succeeded, message = run_git(["show", "--no-patch", "--format=%B", commit_id])
+            if succeeded and not AI_TRAILER.search(message):
+                explained = True
+        if not explained:
+            unexplained.append(path)
+    return True, unexplained
+
+
 def main(arguments: list[str]) -> int:
     if len(arguments) != 2:
         print("Usage: human_maintained_commits.py <base> <head>", file=sys.stderr)
@@ -108,6 +140,27 @@ def main(arguments: list[str]) -> int:
         if AI_TRAILER.search(message):
             subject = message.splitlines()[0] if message.strip() else "(no message)"
             offending_commits.append(f"  {commit_id[:12]}  {subject}")
+
+    succeeded, unexplained_files = files_changed_without_the_owner(base, head)
+    if not succeeded:
+        print(
+            f"Could not compare {PROTECTED_FOLDER}/ at {head} with its merge base with {base}.\n"
+            "Check out the whole history (`fetch-depth: 0`), or run `git fetch origin`, and run the check again.",
+            file=sys.stderr,
+        )
+        return 1
+    if unexplained_files and not offending_commits:
+        print(
+            f"{head} holds a different copy of these files in {PROTECTED_FOLDER}/ than the branch point, "
+            "and no commit of the owner's alone made the difference:\n"
+            + "\n".join(f"  {path}" for path in unexplained_files)
+            + "\nThis happens when a merge keeps the branch's old text over an edit the owner made on "
+            "the base branch (`git merge -s ours`, or a conflict resolved to the branch's side). "
+            "Merge the base branch again and keep its copy of these files "
+            "(`git checkout <base> -- <file>`), then push.",
+            file=sys.stderr,
+        )
+        return 1
 
     if not offending_commits:
         print(f"No AI-authored commit changes {PROTECTED_FOLDER}/.")
