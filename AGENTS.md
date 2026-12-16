@@ -360,7 +360,10 @@ facts are the provenance.
 - AI-authored commits keep their `Co-Authored-By` trailer, and branches are
   merged with merge commits so authorship survives.
 - Pull request descriptions fill in every heading of
-  `.github/pull_request_template.md`.
+  `.github/pull_request_template.md`, in its order.
+  The first, "What the owner needs to decide", holds every request for the
+  owner's attention, in plain words with a recommendation, or says "Nothing".
+  Never leave a question for the owner further down.
 - **A pull request that changes what a person sees shows it.** That covers
   the setup page, the menu bar icon and its menu, notifications, and any
   other window or page goodall shows. Its description includes screenshots
