@@ -18,6 +18,7 @@ from goodall.command_line import (
     cli,
     end_of_eval_commands,
     export_command,
+    feedback_command,
     logs_command,
     mistake_command,
     recording_commands,
@@ -31,6 +32,7 @@ from goodall.command_line import (
 
 COMMAND_MODULES = (
     export_command,
+    feedback_command,
     mistake_command,
     briefing_command,
     timeline_command,

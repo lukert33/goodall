@@ -51,6 +51,7 @@ from goodall.command_line import (
     briefing_command,
     end_of_eval_commands,
     export_command,
+    feedback_command,
     logs_command,
     mistake_command,
     recording_commands,
@@ -131,6 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     mistake_command.add_arguments(commands)
     briefing_command.add_arguments(commands)
+    feedback_command.add_arguments(commands)
 
     timeline_command.add_arguments(commands)
 
@@ -275,6 +277,8 @@ def main(
         return mistake_command.run(command_name, arguments, context)
     if command_name in briefing_command.COMMAND_NAMES:
         return briefing_command.run(command_name, arguments, context)
+    if command_name in feedback_command.COMMAND_NAMES:
+        return feedback_command.run(command_name, arguments, context)
     if command_name in export_command.COMMAND_NAMES:
         return export_command.run(command_name, arguments, context)
 
