@@ -1,4 +1,4 @@
-# The Scout export, version 7
+# The Scout export, version 8
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,10 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 8 leaves a transcript line goodall cannot read out of what Scout's
+importer reads, so that one such line no longer stops the export (see "A
+line goodall cannot read" below). An export that version 7 finished is
+the same under version 8.
 Version 7 puts a note in place of the words of a session that were given
 to an agent at the person's request (ADR 0048), in the transcript and in
 the prompt's human-action event, and counts the blocks it replaced in
@@ -133,6 +137,25 @@ added once, from the file its entry is counted in, and the counts in the
 metadata are of the session as a whole, each entry once, on every Scout
 transcript of the session. A line with no `sessionId` or `uuid` of its own
 is never matched with another, so a partial copy keeps it.
+
+## A line goodall cannot read
+
+A line of a copied transcript that is not JSON, is nested too deep for
+Python to read, or is JSON but not an object holds no entry. goodall's
+own readers (human actions, actor labels, the timeline) skip it and go on.
+Scout's importer, as of inspect_scout 0.6.2, skips the first kind but
+stops the whole import on the other two, and on a number too long for
+Python to read, which goodall counts as not JSON (goodall-atkb, an
+upstream issue the owner raises). So the export leaves every such line out
+of what Scout's importer reads, in the same folder made for a session kept
+under two project folders, above. The raw copy still holds the line, and
+`source_uri` still names it.
+
+What this cannot know: the line's content. A line cut short, perhaps when
+the agent app stopped while writing it, loses whatever entry it was part
+of, in goodall's counts and in Scout's transcript alike. A line Scout would
+skip anyway is left out too, which changes nothing Scout makes. Once Scout
+skips all of these lines itself, leaving them out changes nothing at all.
 
 ## Words given to an agent
 

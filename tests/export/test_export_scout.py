@@ -1135,23 +1135,37 @@ def test_no_part_of_an_agent_briefing_record_reaches_the_scout_export(pretend_ev
 
 
 @needs_scout
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "goodall's own readers skip the line, but inspect_scout 0.6.2's claude_code importer raises "
-        "RecursionError on it: goodall-atkb (upstream) and goodall-94m5 (workaround in goodall)"
-    ),
-)
 def test_a_transcript_line_nested_too_deep_to_read_does_not_stop_the_export(pretend_eval: PretendEval) -> None:
-    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep,
+    # and inspect_scout 0.6.2's claude_code importer stops on it (goodall-atkb), so goodall leaves
+    # the line out of the folder the importer reads (goodall-94m5).
     # Python 3.14 reads deeper than 3.12 does, so the line is as deep as
     # tests/attribution/nested_too_deep.py's, which says why (goodall-dhq7).
     transcript = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    raw_before = transcript.read_bytes()
     with transcript.open("a") as transcript_file:
         transcript_file.write("[" * 1_000_000 + "]" * 1_000_000 + "\n")
+    raw_with_the_line = transcript.read_bytes()
 
     run = run_goodall(["export", "scout"])
 
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     assert WORKING_SESSION in read_transcripts(pretend_eval.default_database)
+    assert raw_with_the_line.startswith(raw_before)
+    assert transcript.read_bytes() == raw_with_the_line
+
+
+@needs_scout
+def test_a_transcript_line_that_is_not_an_object_does_not_stop_the_export(pretend_eval: PretendEval) -> None:
+    # inspect_scout 0.6.2's claude_code importer raises AttributeError on a line like this one among a
+    # transcript's first ten (goodall-atkb), so goodall leaves it out of what the importer reads.
+    transcript = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    raw_lines = transcript.read_bytes().splitlines(keepends=True)
+    transcript.write_bytes(raw_lines[0] + b"[1]\n" + b"".join(raw_lines[1:]))
+    raw_with_the_line = transcript.read_bytes()
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert WORKING_SESSION in read_transcripts(pretend_eval.default_database)
+    assert transcript.read_bytes() == raw_with_the_line

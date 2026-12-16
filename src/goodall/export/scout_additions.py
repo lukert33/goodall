@@ -67,6 +67,13 @@ Design decisions a reader would otherwise reverse-engineer:
   reads, and the same note goes in the info event of each human action
   whose prompt was given, whose `data` would otherwise hold the prompt's
   words, read from the raw copy.
+- A line goodall's readers cannot read (not JSON, nested too deep, or JSON
+  that is not an object) holds no entry, and is named in
+  `ScoutAdditions.unreadable_lines`, so that the folder Scout's importer
+  reads leaves it out too. inspect_scout 0.6.2's importer stops the whole
+  export on a line nested too deep or one that is not an object
+  (goodall-atkb, raised upstream by the owner); it skips a line that is not
+  JSON by itself, so leaving that one out changes nothing Scout makes.
 """
 
 import hashlib
@@ -99,6 +106,7 @@ from goodall.attribution.human_activity import (
     merge_repeated_interruptions,
 )
 from goodall.attribution.session_words import PERSONS_PROMPT_KINDS, SLASH_COMMAND
+from goodall.attribution.transcript_lines import NESTED_TOO_DEEP, NOT_AN_OBJECT, NOT_JSON
 from goodall.capture import records
 from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
 from goodall.core.terminal import Failure
@@ -109,7 +117,7 @@ from goodall.export.sessions_given import SessionGiven
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "7"
+EXPORT_RULES_VERSION = "8"
 
 # What `goodall_note_prose` says on every note's event: its prose is not in
 # the export (ADR 0031). A redaction policy may later add other values.
@@ -223,6 +231,8 @@ class ScoutAdditions:
     transcript with none is not in it.
     `given_words` names, by path, each copied transcript with lines that
     get the note in place of words given to an agent, and those lines.
+    `unreadable_lines` names, by path, each copied transcript with lines
+    goodall cannot read, and those lines' numbers.
     `analysis_layers` are the factual analysis layers the export carries,
     and the ones it leaves out (goodall.export.analysis_layer_reading).
     `warnings` name every record or transcript that could not be read; the
@@ -236,6 +246,7 @@ class ScoutAdditions:
     rules_versions: dict[str, str]
     kept_elsewhere: dict[Path, KeptElsewhere] = field(default_factory=dict)
     given_words: dict[Path, NotedLines] = field(default_factory=dict)
+    unreadable_lines: dict[Path, frozenset[int]] = field(default_factory=dict)
     analysis_layers: AnalysisLayersReading = field(default_factory=AnalysisLayersReading)
     warnings: list[Failure] = field(default_factory=list)
 
@@ -344,6 +355,7 @@ def gather_additions(
         rules_versions=versions,
         kept_elsewhere=kept_elsewhere,
         given_words=given_words,
+        unreadable_lines=lines_goodall_cannot_read(parse_results),
         analysis_layers=analysis_layers,
         warnings=warnings,
     )
@@ -436,6 +448,26 @@ def subagent_files(session_file: Path) -> list[Path]:
     if not subagents_folder.is_dir():
         return []
     return sorted(subagents_folder.glob("*.jsonl"))
+
+
+def lines_goodall_cannot_read(parse_results: dict[Path, ParseResult]) -> dict[Path, frozenset[int]]:
+    """Say, for each transcript with any, which of its lines goodall's readers cannot read.
+
+    goodall.attribution.transcript_lines gives each such line one of three
+    reasons, and human_actions reports it as an unfamiliar entry with that
+    reason; an entry that is unfamiliar for any other reason was read, and
+    is not one of these.
+    """
+    unreadable_reasons = {NOT_JSON, NESTED_TOO_DEEP, NOT_AN_OBJECT}
+    unreadable_lines: dict[Path, frozenset[int]] = {}
+    for transcript_file, parse_result in parse_results.items():
+        line_numbers = set()
+        for unfamiliar_entry in parse_result.unfamiliar_entries:
+            if unfamiliar_entry.reason in unreadable_reasons:
+                line_numbers.add(unfamiliar_entry.line_number)
+        if line_numbers:
+            unreadable_lines[transcript_file] = frozenset(line_numbers)
+    return unreadable_lines
 
 
 def entries_kept_elsewhere(parse_results: dict[Path, ParseResult]) -> dict[Path, KeptElsewhere]:

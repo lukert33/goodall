@@ -378,3 +378,16 @@ def test_a_partial_copy_gives_only_the_actions_of_the_entries_the_first_file_lac
     assert kept_elsewhere.whole_file is False
     assert kept_elsewhere.line_numbers == frozenset({1, 2, 3, 4})
     assert first not in additions.kept_elsewhere
+
+
+def test_the_lines_goodall_cannot_read_are_named_by_transcript_and_line_number(tmp_path: Path) -> None:
+    log_directory = tmp_path / "logs"
+    lines = (FIXTURES / "permission_decisions.jsonl").read_text().splitlines(keepends=True)
+    session_file = log_directory / "transcripts" / "-work-a" / f"{SESSION}.jsonl"
+    subagent_file = log_directory / "transcripts" / "-work-a" / SESSION / "subagents" / "agent-1.jsonl"
+    write_lines(session_file, [lines[0], "[1]\n", "not json\n", *lines[1:], "[" * 1_000_000 + "]" * 1_000_000 + "\n"])
+    write_lines(subagent_file, lines)
+
+    additions = gather_additions(tmp_path / "records", log_directory, "goodall-pilot")
+
+    assert additions.unreadable_lines == {session_file: frozenset({2, 3, len(lines) + 3})}
