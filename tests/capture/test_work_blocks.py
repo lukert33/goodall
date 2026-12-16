@@ -33,6 +33,7 @@ from typing import Any
 
 import pytest
 
+import goodall
 from goodall.capture import records, telemetry_capture, telemetry_receipts, work_block_commands, work_blocks
 from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT
 from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
@@ -335,7 +336,7 @@ def test_the_marker_holds_the_running_work_block_and_only_this_account_can_read_
     assert marker["ended_at"] is None
     assert marker["end_state"] is None
     assert marker["machine"]["claude_code_version"] == "2.3.4"
-    assert marker["machine"]["goodall_version"] == "0.0.1"
+    assert marker["machine"]["goodall_version"] == goodall.__version__
     # Local settings name no account mode, which means dedicated (ADR 0021).
     assert marker["account_mode"] == "dedicated"
     assert "billing" not in json.dumps(marker)

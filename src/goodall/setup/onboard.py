@@ -138,7 +138,7 @@ from goodall.core import exit_codes
 from goodall.core.eval_config import (
     EVAL_CONFIG_FILE_NAME,
     EvalConfig,
-    activitywatch_is_kept_to_work_blocks,
+    activitywatch_is_the_persons_own,
     activitywatch_is_used,
     check_eval_config_table,
     contributor_not_in_roster_failure,
@@ -1480,9 +1480,7 @@ def activitywatch_is_set_up_by_goodall(local_settings: LocalSettings, eval_confi
     goodall changes nothing of it, even once `goodall activitywatch add`
     has included it (ADR 0021, amended 2026-12-12).
     """
-    return activitywatch_is_used(local_settings, eval_config) and not activitywatch_is_kept_to_work_blocks(
-        local_settings
-    )
+    return activitywatch_is_used(local_settings, eval_config) and not activitywatch_is_the_persons_own(local_settings)
 
 
 def plan_activitywatch(planning: Planning, local_settings: LocalSettings) -> None:
