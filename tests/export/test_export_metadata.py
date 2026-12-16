@@ -1377,6 +1377,10 @@ def test_the_readme_says_the_activity_covers_only_the_work_blocks_and_the_steps_
     readme = " ".join((output / "README.md").read_text().split())
     assert "only inside the work blocks listed under `work_blocks`" in readme
     assert "The agents' steps cover the whole of the days chosen" in readme
-    assert "Time between work blocks was not recorded, and is not time away." in readme
+    # An older ActivityWatch copy can hold window events from outside every work block (goodall-g2g),
+    # so the README says only that this export leaves that time out, never that it was not recorded.
+    assert "Time between work blocks will not be included in this export." in readme
+    assert "is not time away" not in readme
+    assert "was not recorded" not in readme
     assert f"- metadata_export_rules_version: {METADATA_EXPORT_RULES_VERSION}" in (output / "README.md").read_text()
     assert METADATA_EXPORT_RULES_VERSION == "14"

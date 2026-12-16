@@ -239,8 +239,11 @@ second and `not_watched_seconds` is what is left, never below zero, as in
 is also cut at local midnight. `--json` gives `counts.activity_days`, 0
 when the export holds none. The README says what the activity is, that
 it covers only the work blocks while the agents' steps cover the whole of
-the days chosen, and that time between work blocks was not recorded and
-is not time away.
+the days chosen, and that time between work blocks will not be included
+in this export. It does not say that time was not recorded: an
+ActivityWatch copy can hold window events from outside every work block
+(Beads `goodall-g2g`, "Decide: ActivityWatch copies hold window events
+from outside every work block"), and the export leaves those out.
 
 What it cannot know: whether the person was at this Mac outside a work
 block, and what they did in an application it does not list.
