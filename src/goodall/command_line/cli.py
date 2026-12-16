@@ -52,6 +52,7 @@ from goodall.command_line import (
     end_of_eval_commands,
     export_command,
     feedback_command,
+    insights_command,
     logs_command,
     mistake_command,
     recording_commands,
@@ -143,6 +144,8 @@ def build_parser() -> argparse.ArgumentParser:
     analyze_command.add_arguments(commands)
 
     report_command.add_arguments(commands)
+
+    insights_command.add_arguments(commands)
 
     automatic_commands.add_arguments(commands)
 
@@ -292,6 +295,8 @@ def main(
         return analyze_command.run(command_name, arguments, context)
     if command_name in report_command.COMMAND_NAMES:
         return report_command.run(command_name, arguments, context)
+    if command_name in insights_command.COMMAND_NAMES:
+        return insights_command.run(command_name, arguments, context)
     if command_name in backfill_command.COMMAND_NAMES:
         return backfill_command.run(command_name, arguments, context)
 
