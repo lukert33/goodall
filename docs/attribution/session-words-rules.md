@@ -1,6 +1,6 @@
 # Session words rules
 
-Rules version: **1** (`SESSION_WORDS_RULES_VERSION` in
+Rules version: **2** (`SESSION_WORDS_RULES_VERSION` in
 `src/goodall/attribution/session_words.py`). Change a rule and the version
 in the same edit.
 
@@ -34,12 +34,22 @@ those labels, not here.
    `<environment_context>` or `# AGENTS.md instructions`. A refused prompt
    (`blocked_prompt`) is not one, because the agent never received it, and
    nor is a relayed, SDK or scripted prompt, which a person did not write.
+
+   **1a. A Claude slash command** the person typed (an entry of kind
+   `slash_command` whose actor is `human`) is a prompt when they typed
+   arguments after its name. Its words are the command's name and its
+   arguments, as the human actions read them ("/review the login page").
+   The prompt the command expands into is the command author's, and a
+   local command's output is the app's, so neither is given. A slash
+   command with no arguments has no words of the person's beyond its
+   name, and is left out without a count.
 2. **What the harness wrote inside a prompt is taken out**, wherever it
    is: each span from `<tag>` to `</tag>` for the tags in
    `HARNESS_TAG_NAMES` (reminders, a slash command's name, arguments and
    output, shell input and output, task notifications, what an IDE adds,
    and what Codex writes around a prompt). A span that never closes is
-   taken out to the end. A prompt with nothing left is not given.
+   taken out to the end. A prompt with nothing left is not given. A slash
+   command's arguments are given by rule 1a, not read from this span.
 3. **A reply** is an entry of kind `message_text` whose actor is `ai`. Its
    words are its own content block.
 4. **A tool call** is an entry of kind `tool_call` whose actor is `ai`. It
@@ -85,6 +95,10 @@ step once.
 
 ## What these rules cannot know
 
+- Which slash commands with no arguments a person ran, from these rules:
+  the timeline has them, and these words do not.
+- Whether a slash command's arguments were meant for the model: a local
+  command's (`/model example-model`) are given as typed, like any other.
 - Whether a person typed a prompt or pasted it, or wrote it at all when a
   program sent it in their name: rule 1 trusts the actor labels, which say
   what they cannot know in their own doc.

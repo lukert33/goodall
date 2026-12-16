@@ -55,7 +55,13 @@ from typing import Any
 
 from goodall.attribution import timeline_claude, timeline_codex, timeline_preview_antigravity
 from goodall.attribution.actor_labels import label_transcript
-from goodall.attribution.human_actions import QueuedPrompt, TypedPrompt, WrappedPrompt, parse_human_actions
+from goodall.attribution.human_actions import (
+    QueuedPrompt,
+    SlashCommand,
+    TypedPrompt,
+    WrappedPrompt,
+    parse_human_actions,
+)
 from goodall.attribution.timeline_entries import (
     IN_CLAUDE_PROJECTS,
     IN_CODEX_HOME,
@@ -82,7 +88,7 @@ from goodall.capture import codex_family
 from goodall.capture.verbatim_copies import describe_error
 
 # The version of the rules in docs/attribution/session-words-rules.md.
-SESSION_WORDS_RULES_VERSION = 1
+SESSION_WORDS_RULES_VERSION = 2
 
 # Rule 2: the tags whose spans the harness writes into a prompt's message,
 # taken out wherever they are in it. The Claude family's are the human
@@ -119,6 +125,10 @@ TURN_TOOL_CALL = "tool_call"
 # (`blocked_prompt`) never reached the agent, and a relayed, SDK or
 # scripted prompt is not the person's.
 PERSONS_PROMPT_KINDS = ("typed_prompt", "queued_prompt", "wrapped_prompt")
+# Rule 1a: a Claude slash command the person typed is a prompt when they
+# typed arguments after its name. Rule 2 takes out the `<command-args>` span
+# the harness writes, so the arguments come from the human action instead.
+SLASH_COMMAND = "slash_command"
 HUMAN = "human"
 AI = "ai"
 
@@ -181,6 +191,10 @@ def words_of_claude_session(transcript: Path) -> SessionWords:
     for action in parse_result.actions:
         if isinstance(action, (TypedPrompt, QueuedPrompt, WrappedPrompt)):
             prompt_texts[action.line_number] = action.text
+        elif isinstance(action, SlashCommand):
+            slash_command_text = words_of_slash_command(action)
+            if slash_command_text is not None:
+                prompt_texts[action.line_number] = slash_command_text
     entries = []
     for line_number, record in records:
         if isinstance(record, dict) and record.get("isSidechain") is True:
@@ -262,12 +276,13 @@ def add_transcript_turns(
     files: dict[PurePosixPath, Path],
     prompt_texts: dict[int, str] | None = None,
 ) -> None:
-    """Add the turns of a Claude transcript's or Codex rollout's entries, by rules 1 to 5.
+    """Add the turns of a Claude transcript's or Codex rollout's entries, by rules 1 to 5 (and 1a).
 
     `prompt_texts`, for a Claude transcript, is the text of each of the
     person's prompts by line number, as the human actions read it: less the
-    reminders in front of it, and for a queued prompt, from its attachment.
-    A Codex prompt's words are read from its line.
+    reminders in front of it, and for a queued prompt, from its attachment;
+    for a slash command with arguments, its name and arguments. A Codex
+    prompt's words are read from its line.
     """
     chosen: list[tuple[TimelineEntry, str]] = []
     for entry in in_order(entries):
@@ -276,6 +291,8 @@ def add_transcript_turns(
         elif entry.kind == KIND_THINKING:
             words.left_out[REASONING] += 1
         elif entry.kind in PERSONS_PROMPT_KINDS and entry.actor == HUMAN:
+            chosen.append((entry, TURN_PROMPT))
+        elif entry.kind == SLASH_COMMAND and entry.actor == HUMAN and is_slash_command_with_words(entry, prompt_texts):
             chosen.append((entry, TURN_PROMPT))
         elif entry.kind == KIND_MESSAGE_TEXT and entry.actor == AI:
             chosen.append((entry, TURN_REPLY))
@@ -301,6 +318,25 @@ def add_transcript_turns(
             words.left_out[WORDS_NOT_FOUND] += 1
             continue
         words.turns.append(Turn(entry.started_at, kind, text=text.strip()))
+
+
+def words_of_slash_command(slash_command: SlashCommand) -> str | None:
+    """A slash command as the person typed it, its name then its arguments (rule 1a); None when it has no arguments.
+
+    Only the name and arguments are the person's. The prompt a command
+    expands into is the command author's, and a local command's output is
+    the app's, so neither is ever read: the human action keeps neither.
+    """
+    if slash_command.arguments is None or slash_command.arguments.strip() == "":
+        return None
+    return f"{slash_command.command_name} {slash_command.arguments.strip()}"
+
+
+def is_slash_command_with_words(entry: TimelineEntry, prompt_texts: dict[int, str] | None) -> bool:
+    """Whether a slash command's entry has typed arguments to give; one without has no words, and is not counted."""
+    if prompt_texts is None:
+        return False
+    return (entry.position or 0) in prompt_texts
 
 
 def add_antigravity_turns(words: SessionWords, at: datetime, step: dict[str, Any]) -> None:

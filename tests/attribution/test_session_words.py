@@ -324,3 +324,42 @@ def test_antigravity_steps_in_the_same_second_are_ordered_by_their_step_index(tm
     words = session_words.words_of_antigravity_conversation(tmp_path / ".gemini" / "antigravity", CONVERSATION)
 
     assert turns_of(words) == [("prompt", "First.", None), ("reply", "Second.", None)]
+
+
+# What a person types after a slash command (goodall-yz74)
+
+
+def test_what_a_person_types_after_a_slash_command_is_given_and_its_expansion_and_output_are_not(
+    tmp_path: Path,
+) -> None:
+    review = (
+        "<command-message>review is running…</command-message>\n"
+        "<command-name>/review</command-name>\n"
+        "<command-args>the made-up login page</command-args>"
+    )
+    expansion = {"type": "text", "text": "Made-up skill text the app expands the command into."}
+    model = (
+        "<command-name>/model</command-name>\n"
+        "<command-message>model</command-message>\n"
+        "<command-args>example-model</command-args>"
+    )
+    output = "<local-command-stdout>Made-up command output.</local-command-stdout>"
+    bare = (
+        "<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>"
+    )
+    lines = [
+        user_line(1, review),
+        user_line(2, [expansion], isMeta=True),
+        user_line(3, model),
+        user_line(4, output),
+        user_line(5, bare),
+    ]
+
+    words = session_words.words_of_claude_session(write_claude_session(tmp_path / "projects", lines))
+
+    assert turns_of(words) == [
+        ("prompt", "/review the made-up login page", None),
+        ("prompt", "/model example-model", None),
+    ]
+    assert "Made-up skill text" not in repr(words)
+    assert "Made-up command output" not in repr(words)
