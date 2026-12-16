@@ -149,3 +149,36 @@ def test_check_installs_nothing(setup: Setup) -> None:
     for call in setup.runner.calls:
         assert call.arguments[0] == "git"
         assert "ls-remote" in call.arguments or "get-url" in call.arguments
+
+
+def test_check_ignores_the_persons_git_settings_so_no_rewrite_can_send_it_over_ssh(setup: Setup) -> None:
+    check(setup)
+
+    command = setup.ls_remote_calls[0]
+    assert command.extra_environment["GIT_CONFIG_GLOBAL"] == "/dev/null"
+    assert command.extra_environment["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert command.working_directory == Path("/")
+
+
+def test_check_warns_and_still_exits_zero_when_the_answer_file_cannot_be_written(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup.config.parent.mkdir(parents=True, exist_ok=True)
+    setup.config.write_text("a file where the folder should be")
+
+    code, out, err = check(setup)
+
+    assert code == exit_codes.SUCCESS
+    assert "0.10.0" in out
+    assert "could not save" in err
+
+
+def test_check_offline_shows_the_last_check_time_as_a_person_reads_it(setup: Setup) -> None:
+    check(setup)
+    setup.tags[0] = ScriptedAnswer(outcome=CommandOutcome.TIMED_OUT)
+
+    _, out, _ = check(setup)
+
+    assert "T12:00" not in out
+    assert "+00:00" not in out
+    assert "Goodall could not look" in out
