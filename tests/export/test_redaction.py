@@ -475,3 +475,14 @@ if __name__ == "__main__":
     for rule_name, (found_count, total_count) in recall_per_rule().items():
         print(f"{rule_name}: {found_count} of {total_count}")
     print(f"known misses: {len(KNOWN_MISSES)}")
+
+
+def test_the_note_in_place_of_words_given_to_an_agent_is_kept_whole_and_the_text_around_it_redacted() -> None:
+    # goodall-4ev6.11.7: a term that is one of the note's own words must not
+    # turn the note into "[Left out: these words were given to an [TERM_1] ...]".
+    note = "[Left out: these words were given to an agent on December 14, 2026 at the person's request.]"
+    redactor = Redactor(["agent", "December", "2026"])
+
+    assert redactor.redact_text(note) == note
+    assert redactor.redact_text(f"An agent wrote: {note}") == f"An [TERM_1] wrote: {note}"
+    assert redactor.replacement_counts()["terms"] == 1
