@@ -22,10 +22,12 @@ The order is the analysis seat's default for the owner (goodall-4ev6.12):
    installed, and is passed over without a word.
 5. The sessions in the days. None found: say so, open no page. Only
    Antigravity found: refuse, since the page needs a project to approve.
-6. The page. Cancel, no answer in time, and a page that could not open
-   each end the command with nothing given.
+6. The page. Cancel, Control-C while it waits, no answer in time, and a
+   page that could not open each end the command with nothing given.
 7. Read, keep the turns inside the days, redact, cut to the limit.
-8. Write the record, then print. When the record cannot be written,
+8. Check again that no work block is running: the page may have waited
+   an hour, and one may have started meanwhile.
+9. Write the record, then print. When the record cannot be written,
    nothing is printed: a session given and not recorded could reach a
    later export whole.
 
@@ -186,6 +188,8 @@ def give_words(
     answer = insights_approval_page.ask(page_terminal, runner, approval_request, request.wait_minutes)
     if answer.outcome == "cancelled":
         raise Stop(cancelled_failure(), exit_codes.SUCCESS, "cancelled")
+    if answer.outcome == "stopped":
+        raise Stop(stopped_failure(), exit_codes.SUCCESS, "stopped")
     if answer.outcome == "page_not_opened":
         raise Stop(page_not_opened_failure())
     if answer.outcome != "approved":
@@ -231,6 +235,10 @@ def give_words(
     if not fitted.sessions:
         raise Stop(nothing_fits_failure())
 
+    # The page may have waited an hour. A work block that started meanwhile
+    # stops the words here, before anything is recorded or printed (ADR 0048).
+    if read_marker(log_directory) is not None:
+        raise Stop(work_block_started_failure())
     given_pairs = []
     for given_session in fitted.sessions:
         given_pairs.append((given_session.app_family, given_session.session_id))
@@ -452,6 +460,15 @@ def work_block_running_failure() -> Failure:
     )
 
 
+def work_block_started_failure() -> Failure:
+    return Failure(
+        kind="insights_work_block_started",
+        what_happened="No words were given, because a work block started while goodall's page was waiting.",
+        why="Goodall gives no words while it is recording a work block.",
+        what_to_do_next="Pause or end the work block with goodall pause or goodall stop, then ask again.",
+    )
+
+
 def sandboxed_failure(problem: str) -> Failure:
     return Failure(
         kind="insights_sandboxed",
@@ -498,6 +515,15 @@ def cancelled_failure() -> Failure:
         what_happened="The person pressed Cancel on goodall's page, so no words were given.",
         why="Goodall gives words only after the person approves.",
         what_to_do_next="To share other days, run goodall insights again with a different --since and --until.",
+    )
+
+
+def stopped_failure() -> Failure:
+    return Failure(
+        kind="insights_stopped",
+        what_happened="No words were given, because waiting for goodall's page was stopped with Control-C.",
+        why="Goodall gives words only after the person approves on its page.",
+        what_to_do_next="To share these days, run goodall insights again, and answer on the page it opens.",
     )
 
 

@@ -253,6 +253,18 @@ def test_no_file_in_time_is_no_answer_and_the_wait_is_the_minutes_asked_for(
     assert len(no_real_waiting) == 120
 
 
+def test_control_c_while_waiting_is_stopped_not_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def press_control_c(*arguments: object, **keywords: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pages, "wait_for_saved_file", press_control_c)
+
+    answer, _, _ = ask_with(tmp_path, lambda document: None)
+
+    assert answer.outcome == "stopped"
+    assert answer.app_sources == () and answer.folders == ()
+
+
 def test_antigravity_is_refused_when_a_project_was_left_unticked(tmp_path: Path) -> None:
     answer, screen, _ = ask_with(
         tmp_path,

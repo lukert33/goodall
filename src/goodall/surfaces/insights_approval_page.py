@@ -132,7 +132,7 @@ class ApprovalRequest:
 
 @dataclass(frozen=True)
 class ApprovalAnswer:
-    """What the person decided: outcome "approved", "cancelled" or "no_answer", or "page_not_opened".
+    """What the person decided: "approved", "cancelled", "stopped" (Control-C), "no_answer" or "page_not_opened".
 
     Only an approval holds anything: the sources of the apps that stayed
     ticked, in the request's order, and the folders that stayed ticked.
@@ -145,13 +145,14 @@ class ApprovalAnswer:
 
 NO_ANSWER = ApprovalAnswer("no_answer", (), ())
 PAGE_NOT_OPENED = ApprovalAnswer("page_not_opened", (), ())
+STOPPED = ApprovalAnswer("stopped", (), ())
 
 
 def ask(terminal: Terminal, runner: Runner, request: ApprovalRequest, wait_minutes: int = 60) -> ApprovalAnswer:
     """Open the page, wait up to `wait_minutes` for the person's answer, and return it.
 
-    "no_answer" when no usable file arrived in time or the person pressed
-    Control-C. "page_not_opened" at once, with nothing printed, when the
+    "no_answer" when no usable file arrived in time, and "stopped" when the
+    person pressed Control-C while it waited. "page_not_opened" at once, with nothing printed, when the
     browser could not be asked to show the page. Nothing is given to anyone by this module: the caller gives
     words only for "approved".
     """
@@ -183,7 +184,7 @@ def ask(terminal: Terminal, runner: Runner, request: ApprovalRequest, wait_minut
                 return PAGE_NOT_OPENED
             pages.wait_for_saved_file(terminal, watch, use_file, reminder, limit_seconds=wait_minutes * 60.0)
     except KeyboardInterrupt:
-        return NO_ANSWER
+        return STOPPED
     if not answers:
         return NO_ANSWER
     return answers[0]

@@ -46,10 +46,16 @@ repository is not offered, and is counted under "left out".
   not Antigravity, which records none: its conversations are listed on the
   page all the same, for the person to untick.
 - **Cancel**: nothing is given, exit 0.
+- **Control-C** in the Terminal while the page waits: nothing is given,
+  exit 0, and goodall says the wait was stopped.
 - **No answer** within `--wait-minutes` (1 to 60, 60 by default): nothing
   is given, exit 1.
 - **The page could not open** (the browser cannot be started from inside a
   sandbox): nothing is given, exit 1.
+
+After Approve, and after the words are read, goodall checks again that no
+work block is running: the page may have waited an hour. If one started,
+nothing is recorded or given, exit 1.
 
 ## What is given
 
@@ -168,8 +174,8 @@ With `--json`, one document. When words are given:
 
 When nothing is given, the document is
 `{"insights_version": 1, "outcome": ..., "failures": [...]}`, with
-`outcome` one of `usage_error`, `refused`, `nothing_found`, `cancelled` or
-`no_answer`, and each failure in the shape every goodall failure has.
+`outcome` one of `usage_error`, `refused`, `nothing_found`, `cancelled`,
+`stopped` or `no_answer`, and each failure in the shape every goodall failure has.
 
 `insights_version` rises when a key changes meaning or goes away.
 `goodall report --json` is unchanged by this command.

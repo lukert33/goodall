@@ -88,7 +88,7 @@ class PersonOnThePage:
     """Stands in for insights_approval_page.ask: keeps each request, and answers as told.
 
     `answer` is "approve" (everything stays ticked), "cancel", "no answer",
-    "not opened", or a function from the request to an answer.
+    "not opened", "stopped" (Control-C), or a function from the request to an answer.
     """
 
     def __init__(self, answer: Any = "approve") -> None:
@@ -106,6 +106,8 @@ class PersonOnThePage:
             return insights_approval_page.NO_ANSWER
         if self.answer == "not opened":
             return insights_approval_page.PAGE_NOT_OPENED
+        if self.answer == "stopped":
+            return insights_approval_page.STOPPED
         sources = tuple(app.source for app in request.apps)
         folders = tuple(project.folder for project in request.projects)
         return ApprovalAnswer("approved", sources, folders)
@@ -447,6 +449,43 @@ def test_no_answer_in_time_gives_nothing_and_says_to_ask_again(
     assert exit_code == exit_codes.ERROR
     assert "5 minutes" in output
     assert PROMPT_ON_NOVEMBER_30 not in output
+
+
+def test_a_work_block_started_while_the_page_waited_gives_nothing_after_approve(
+    history: SyntheticHistory, log_directory: Path, person: PersonOnThePage
+) -> None:
+    """ADR 0048: no words while a work block runs, and the page can wait an hour for an answer."""
+
+    def start_a_work_block_then_approve(request: ApprovalRequest) -> ApprovalAnswer:
+        marker = WorkBlockFiles(log_directory).marker
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("", encoding="utf-8")
+        sources = tuple(app.source for app in request.apps)
+        folders = tuple(project.folder for project in request.projects)
+        return ApprovalAnswer("approved", sources, folders)
+
+    person.answer = start_a_work_block_then_approve
+
+    exit_code, _, output = run_insights(WHOLE_HISTORY)
+
+    assert exit_code == exit_codes.ERROR
+    assert "goodall pause" in output
+    assert PROMPT_ON_NOVEMBER_30 not in output
+    assert given_record(log_directory) == []
+
+
+def test_control_c_on_the_page_says_it_was_stopped_and_nothing_was_given(
+    history: SyntheticHistory, log_directory: Path, person: PersonOnThePage
+) -> None:
+    person.answer = "stopped"
+
+    exit_code, _, output = run_insights(WHOLE_HISTORY)
+
+    assert "stopped" in output
+    assert "No words were given" in output
+    assert "minutes" not in output
+    assert exit_code == exit_codes.SUCCESS
+    assert given_record(log_directory) == []
 
 
 def test_no_session_in_the_days_opens_no_page_and_is_not_an_error(
