@@ -1,6 +1,6 @@
 # The copy, as text
 
-What each screen in the [design library](index.md) shows, as plain text, taken 2026-12-15. Pictures are in
+What each screen in the [design library](index.md) shows, as plain text, taken 2026-12-16. Pictures are in
 `images/`. The text is the page's visible words in reading order; it leaves out what only a picture
 carries (color, spacing, what is a button).
 
@@ -4505,6 +4505,148 @@ Good to know
 Skipping a step is fine, and is written down as skipped. It stays yours to do.
 When you press Save, your browser saves a small file as goodall-teardown-steps.toml in ~/Downloads. Within a second or two goodall records your choices and you can close this tab. The file holds no secrets and no private writing.
 The first time, your browser may ask whether this page may download a file. Allow it.
+```
+
+## The insights approval page
+
+### Insights approval, as it opens
+
+[Picture](images/insights-approval-page-1-open.png). Everything ticked.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Share these sessions with Claude Code?
+Agent apps
+Claude Code
+12 sessions
+Codex
+5 sessions
+Antigravity
+3 sessions
+Projects
+~/code/garden-planner
+9 sessions
+~/code/tide-tables
+6 sessions
+~/notes/reading-list
+2 sessions
+
+If you approve, goodall will give the agent that asked the words of your Claude Code, Codex and Antigravity sessions from December 1 to December 14. Do you agree to send this request?
+
+Approve
+Cancel
+```
+
+### Insights approval, one app unticked
+
+[Picture](images/insights-approval-page-2-app-unticked.png). The sentence drops its name.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Share these sessions with Claude Code?
+Agent apps
+Claude Code
+12 sessions
+Codex
+5 sessions
+Antigravity
+3 sessions
+Projects
+~/code/garden-planner
+9 sessions
+~/code/tide-tables
+6 sessions
+~/notes/reading-list
+2 sessions
+
+If you approve, goodall will give the agent that asked the words of your Claude Code and Antigravity sessions from December 1 to December 14. Do you agree to send this request?
+
+Approve
+Cancel
+```
+
+### Insights approval, one project unticked
+
+[Picture](images/insights-approval-page-3-project-unticked.png). Antigravity is left out, and the page says why.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Share these sessions with Claude Code?
+Agent apps
+Claude Code
+12 sessions
+Codex
+5 sessions
+Antigravity
+Left out, because Antigravity does not record which project a conversation belongs to.
+Projects
+~/code/garden-planner
+9 sessions
+~/code/tide-tables
+6 sessions
+~/notes/reading-list
+2 sessions
+
+If you approve, goodall will give the agent that asked the words of your Claude Code and Codex sessions from December 1 to December 14. Do you agree to send this request?
+
+Approve
+Cancel
+```
+
+### Insights approval, nothing ticked
+
+[Picture](images/insights-approval-page-4-nothing-ticked.png). Approve is disabled and an error line takes the sentence's place.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Share these sessions with Claude Code?
+Agent apps
+Claude Code
+12 sessions
+Codex
+5 sessions
+Antigravity
+3 sessions
+Projects
+~/code/garden-planner
+9 sessions
+~/code/tide-tables
+6 sessions
+~/notes/reading-list
+2 sessions
+
+Tick at least one agent app and one project, or there is nothing to share.
+
+Approve
+Cancel
+```
+
+### Insights approval, after Approve
+
+[Picture](images/insights-approval-page-5-approved.png). What the page says once the answer is handed to goodall.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Approved
+
+You can close this page.
+```
+
+### Insights approval, after Cancel
+
+[Picture](images/insights-approval-page-6-cancelled.png). What the page says once the answer is handed to goodall.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Nothing was sent
+
+You can close this page.
 ```
 
 ## The backfill choice page

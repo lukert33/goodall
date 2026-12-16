@@ -44,7 +44,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -73,6 +73,7 @@ OTHER_SOURCES = [
     "src/goodall/surfaces/activity_page.py",
     "src/goodall/surfaces/backfill_choice_page.py",
     "src/goodall/surfaces/history_summary_page.py",
+    "src/goodall/surfaces/insights_approval_page.py",
     "src/goodall/surfaces/mistake_form.py",
     "src/goodall/surfaces/note_form.py",
     "src/goodall/surfaces/pages.py",
@@ -765,6 +766,7 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
     from goodall.surfaces import (
         activity_export,
         history_summary_page,
+        insights_approval_page,
         mistake_form,
         note_form,
         teardown_steps_page,
@@ -777,6 +779,23 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
     for step in teardown.by_hand_steps(SimpleNamespace(config_directory=workspace / "none")):  # type: ignore[arg-type]
         steps.append(teardown_steps_page.PageStep(step.id, step.what, built=step.id != "final_export"))
     teardown_page = teardown_steps_page.write_page(folder, ONE_TIME_CODE, steps)
+
+    insights_request = insights_approval_page.ApprovalRequest(
+        first_day=date(2026, 12, 1),
+        last_day=date(2026, 12, 14),
+        asking_app_name="Claude Code",
+        apps=[
+            insights_approval_page.AppChoice("claude", "Claude Code", 12, True),
+            insights_approval_page.AppChoice("codex", "Codex", 5, True),
+            insights_approval_page.AppChoice("antigravity", "Antigravity", 3, False),
+        ],
+        projects=[
+            insights_approval_page.ProjectChoice("~/code/garden-planner", 9),
+            insights_approval_page.ProjectChoice("~/code/tide-tables", 6),
+            insights_approval_page.ProjectChoice("~/notes/reading-list", 2),
+        ],
+    )
+    insights_page = insights_approval_page.write_page(folder, ONE_TIME_CODE, insights_request)
 
     export_folder = workspace / "home" / "goodall-exports" / "production-wipe-2026-12-03"
     export_folder.mkdir(parents=True)
@@ -959,6 +978,66 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
             "`goodall teardown --account-steps`",
             teardown_page,
             [],
+            2000,
+        ),
+        Shot(
+            "insights-approval-page-1-open",
+            "insights-approval-page",
+            "Insights approval, as it opens",
+            "Everything ticked",
+            "The insights command, before it gives an agent any words",
+            insights_page,
+            [],
+            2000,
+        ),
+        Shot(
+            "insights-approval-page-2-app-unticked",
+            "insights-approval-page",
+            "Insights approval, one app unticked",
+            "The sentence drops its name",
+            "The insights command, before it gives an agent any words",
+            insights_page,
+            [eval_step(click_id("app-1"))],
+            2000,
+        ),
+        Shot(
+            "insights-approval-page-3-project-unticked",
+            "insights-approval-page",
+            "Insights approval, one project unticked",
+            "Antigravity is left out, and the page says why",
+            "The insights command, before it gives an agent any words",
+            insights_page,
+            [eval_step(click_id("project-1"))],
+            2000,
+        ),
+        Shot(
+            "insights-approval-page-4-nothing-ticked",
+            "insights-approval-page",
+            "Insights approval, nothing ticked",
+            "Approve is disabled and an error line takes the sentence's place",
+            "The insights command, before it gives an agent any words",
+            insights_page,
+            [eval_step(click_id("app-0")), eval_step(click_id("app-1")), eval_step(click_id("app-2"))],
+            2000,
+        ),
+        Shot(
+            "insights-approval-page-5-approved",
+            "insights-approval-page",
+            "Insights approval, after Approve",
+            "What the page says once the answer is handed to goodall",
+            "The insights command, before it gives an agent any words",
+            insights_page,
+            [eval_step(click_id("approve"), 400)],
+            2000,
+        ),
+        Shot(
+            "insights-approval-page-6-cancelled",
+            "insights-approval-page",
+            "Insights approval, after Cancel",
+            "What the page says once the answer is handed to goodall",
+            "The insights command, before it gives an agent any words",
+            insights_page,
+            [eval_step(click_id("cancel"), 400)],
             2000,
         ),
         Shot(
@@ -1148,6 +1227,7 @@ SURFACE_NAMES = {
     "work-block-page": "The work blocks page",
     "activity-page": "The activity page",
     "teardown-steps-page": "The teardown steps page",
+    "insights-approval-page": "The insights approval page",
     "backfill-choice-page": "The backfill choice page",
     "menu-bar-icon": "The menu bar icon",
     "parts": "Parts to reuse",

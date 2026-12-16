@@ -1,6 +1,6 @@
 # Design library: how goodall looks today
 
-Taken 2026-12-15, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,
+Taken 2026-12-16, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,
 written by goodall's own code from made-up data (the demo's made-up history and made-up account), so
 nothing here is a real person's. The menu bar icon is drawn from the real menu model, not photographed:
 macOS draws the real menu. Each picture has the page's words as text in [copy.md](copy.md), and a file in
@@ -91,6 +91,17 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 | Screen | State | How to reach it | Taken |
 |---|---|---|---|
 | [Teardown steps](images/teardown-steps-page.png) | The steps that are the person's own, none chosen | `goodall teardown --account-steps` | 2026-12-15 |
+
+## The insights approval page
+
+| Screen | State | How to reach it | Taken |
+|---|---|---|---|
+| [Insights approval, as it opens](images/insights-approval-page-1-open.png) | Everything ticked | The insights command, before it gives an agent any words | 2026-12-16 |
+| [Insights approval, one app unticked](images/insights-approval-page-2-app-unticked.png) | The sentence drops its name | The insights command, before it gives an agent any words | 2026-12-16 |
+| [Insights approval, one project unticked](images/insights-approval-page-3-project-unticked.png) | Antigravity is left out, and the page says why | The insights command, before it gives an agent any words | 2026-12-16 |
+| [Insights approval, nothing ticked](images/insights-approval-page-4-nothing-ticked.png) | Approve is disabled and an error line takes the sentence's place | The insights command, before it gives an agent any words | 2026-12-16 |
+| [Insights approval, after Approve](images/insights-approval-page-5-approved.png) | What the page says once the answer is handed to goodall | The insights command, before it gives an agent any words | 2026-12-16 |
+| [Insights approval, after Cancel](images/insights-approval-page-6-cancelled.png) | What the page says once the answer is handed to goodall | The insights command, before it gives an agent any words | 2026-12-16 |
 
 ## The backfill choice page
 

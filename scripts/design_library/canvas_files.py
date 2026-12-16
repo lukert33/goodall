@@ -54,7 +54,11 @@ PAGES = [
     ("wizard", "1. Export wizard", ["setup-wizard-", "export-summary-page"]),
     ("setup", "2. New record and settings", ["setup-new-", "setup-settings-"]),
     ("notes", "3. Notes and mistakes", ["note-form-", "mistake-form-"]),
-    ("activity", "4. Activity, work blocks, teardown", ["activity-", "work-blocks-", "teardown-", "backfill-"]),
+    (
+        "activity",
+        "4. Activity, work blocks, teardown",
+        ["activity-", "work-blocks-", "teardown-", "backfill-", "insights-approval-"],
+    ),
     ("menu", "5. Menu bar", ["menu-bar-"]),
     ("parts", "6. Parts to reuse", ["parts-"]),
 ]

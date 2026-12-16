@@ -404,8 +404,56 @@
    "title": "Teardown steps",
    "page": "activity"
   },
-  "backfill-choice-page.dc.html": {
+  "insights-approval-page-1-open.dc.html": {
    "x": 6480,
+   "y": 0,
+   "w": 1000,
+   "h": 982,
+   "title": "Insights approval, as it opens",
+   "page": "activity"
+  },
+  "insights-approval-page-2-app-unticked.dc.html": {
+   "x": 7560,
+   "y": 0,
+   "w": 1000,
+   "h": 982,
+   "title": "Insights approval, one app unticked",
+   "page": "activity"
+  },
+  "insights-approval-page-3-project-unticked.dc.html": {
+   "x": 8640,
+   "y": 0,
+   "w": 1000,
+   "h": 982,
+   "title": "Insights approval, one project unticked",
+   "page": "activity"
+  },
+  "insights-approval-page-4-nothing-ticked.dc.html": {
+   "x": 9720,
+   "y": 0,
+   "w": 1000,
+   "h": 979,
+   "title": "Insights approval, nothing ticked",
+   "page": "activity"
+  },
+  "insights-approval-page-5-approved.dc.html": {
+   "x": 10800,
+   "y": 0,
+   "w": 1000,
+   "h": 308,
+   "title": "Insights approval, after Approve",
+   "page": "activity"
+  },
+  "insights-approval-page-6-cancelled.dc.html": {
+   "x": 11880,
+   "y": 0,
+   "w": 1000,
+   "h": 308,
+   "title": "Insights approval, after Cancel",
+   "page": "activity"
+  },
+  "backfill-choice-page.dc.html": {
+   "x": 12960,
    "y": 0,
    "w": 1000,
    "h": 722,
@@ -524,6 +572,12 @@
   "activity-page-3-review.dc.html",
   "activity-done-page.dc.html",
   "teardown-steps-page.dc.html",
+  "insights-approval-page-1-open.dc.html",
+  "insights-approval-page-2-app-unticked.dc.html",
+  "insights-approval-page-3-project-unticked.dc.html",
+  "insights-approval-page-4-nothing-ticked.dc.html",
+  "insights-approval-page-5-approved.dc.html",
+  "insights-approval-page-6-cancelled.dc.html",
   "backfill-choice-page.dc.html",
   "menu-bar-1-not-set-up.dc.html",
   "menu-bar-2-idle.dc.html",

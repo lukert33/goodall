@@ -4,7 +4,7 @@ A person may ask an agent they are already using what their history shows for a 
 
 ## Consequences
 
-- Every request opens a goodall page before any words are given. The page shows the days, the agent apps and the project folders, all ticked, and the person chooses Approve or Cancel. Goodall gives no words without Approve, and remembers no answer for the next request. The terminal still asks nothing (invariant 9, ADR 0030). The app and folder choices are the ones the export's setup page already offers.
+- Every request opens a goodall page before any words are given. The page shows the agent apps and the project folders, all ticked, and says the days in its sentence, and the person chooses Approve or Cancel. The days have no tick boxes: the owner decided on 2026-12-16 (Beads `goodall-4ev6.11.6`), "yes to the insights approval page wording as presented", on a drawing where a person who wants other days cancels and asks again. Goodall gives no words without Approve, and remembers no answer for the next request. The terminal still asks nothing (invariant 9, ADR 0030). The app and folder choices are the ones the export's setup page already offers.
 - The page's words are the owner's, and only the parts in brackets are filled in: the app that will receive the words, the chosen apps, and the dates in US order.
 
   > Share these sessions with [agent app to receive the full request]?
