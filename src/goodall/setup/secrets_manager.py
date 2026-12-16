@@ -107,6 +107,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
+from goodall.core.durations import written_out_seconds
 from goodall.core.runner import Command, CommandOutcome, OutputMode, RequiredProgram, Runner
 from goodall.core.secret_references import SECRET_REFERENCE_SCHEMES as SECRET_REFERENCE_SCHEMES
 from goodall.core.secret_references import looks_like_a_secret_reference as looks_like_a_secret_reference
@@ -455,7 +456,7 @@ def list_one_password_entries(arguments: list[str], name_key: str, runner: Runne
     result = runner.run(command)
     described_command = "`" + " ".join(arguments[:3]) + "`"
     if result.outcome == CommandOutcome.TIMED_OUT:
-        return f"{described_command} did not answer within {command.timeout_seconds:g} s"
+        return f"{described_command} did not answer within {written_out_seconds(command.timeout_seconds)}"
     if result.outcome != CommandOutcome.COMPLETED:
         return f"{described_command} could not be run"
     if not result.succeeded:

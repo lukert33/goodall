@@ -389,6 +389,29 @@ function durationForPeople(seconds) {
   return hours + " h" + (rest === 0 ? "" : " " + rest + " min");
 }
 
+// The same length for a sentence, with the units written out: "5 hours and 10 minutes", "1 hour", "40 minutes",
+// or "under 1 minute". Labels, chips and cards use durationForPeople above.
+function durationInWords(seconds) {
+  var minutes = Math.round(seconds / 60);
+  if (minutes === 0) {
+    return "under 1 minute";
+  }
+  var hours = Math.floor(minutes / 60);
+  var rest = minutes % 60;
+  if (hours === 0) {
+    return unitsOf(rest, "minute");
+  }
+  if (rest === 0) {
+    return unitsOf(hours, "hour");
+  }
+  return unitsOf(hours, "hour") + " and " + unitsOf(rest, "minute");
+}
+
+// "1 hour", "5 minutes": the unit made plural unless the count is one.
+function unitsOf(count, unit) {
+  return count + " " + unit + (count === 1 ? "" : "s");
+}
+
 // How many applications the activity was in, without naming an application goodall has no name for.
 function activityApplicationsWords(activity) {
   var named = activity.applications.length;
@@ -554,7 +577,7 @@ function historyReviewLists(found, history) {
   }
   var activity = historyActivityThatGoes(found, history);
   if (activity !== null) {
-    lists.goes.push("Your own activity from ActivityWatch during your work blocks: " + durationForPeople(activity.at_the_keyboard_seconds) +
+    lists.goes.push("Your own activity from ActivityWatch during your work blocks: " + durationInWords(activity.at_the_keyboard_seconds) +
       " in " + activityApplicationsWords(activity));
     lists.stays.push("Window titles and web addresses from ActivityWatch");
   }

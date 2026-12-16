@@ -46,3 +46,31 @@ def counted(count: int, unit: str) -> str:
     if count == 1:
         return f"1 {unit}"
     return f"{count} {unit}s"
+
+
+def written_out(duration: timedelta) -> str:
+    """A length of time to the second, in words: `2 minutes and 5 seconds`, `1 hour and 30 seconds`."""
+    whole_seconds = round(duration.total_seconds())
+    hours, remainder = divmod(whole_seconds, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    parts = []
+    if hours > 0:
+        parts.append(counted(hours, "hour"))
+    if minutes > 0:
+        parts.append(counted(minutes, "minute"))
+    if seconds > 0 or not parts:
+        parts.append(counted(seconds, "second"))
+    if len(parts) == 1:
+        return parts[0]
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def written_out_seconds(seconds: float) -> str:
+    """A limit given in seconds, in words: `10 seconds`, `1 second`, `0.5 seconds`.
+
+    For a timeout, which may be a fraction of a second; a whole number goes
+    through `written_out`, so `90` reads `1 minute and 30 seconds`.
+    """
+    if seconds == int(seconds):
+        return written_out(timedelta(seconds=seconds))
+    return f"{seconds:g} seconds"

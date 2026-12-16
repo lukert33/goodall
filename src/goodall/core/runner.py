@@ -103,6 +103,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
+from goodall.core.durations import written_out_seconds
+
 # How long a short command may run before goodall gives up on it. For a
 # background program, how long goodall waits for its ready line, and how
 # long it waits for it to end once asked to stop before killing it.
@@ -274,8 +276,7 @@ class CommandResult:
             return f"`{self.command.arguments[0]}` could not be started: {self.start_error}"
         described_command = f"`{self.command.as_typed}`"
         if self.outcome == CommandOutcome.TIMED_OUT:
-            # :g writes 10.0 as "10" and 0.5 as "0.5".
-            return f"{described_command} timed out after {self.command.timeout_seconds:g} s"
+            return f"{described_command} timed out after {written_out_seconds(self.command.timeout_seconds)}"
         description = f"{described_command} exited with code {self.exit_code}"
         first_error_line = first_non_blank_line(self.standard_error)
         if first_error_line is not None:
@@ -377,7 +378,8 @@ class BackgroundStart:
             return f"`{self.command.arguments[0]}` could not be started: {self.start_error}"
         described_command = f"`{self.command.as_typed}`"
         if self.outcome == BackgroundOutcome.TIMED_OUT:
-            return f"{described_command} did not say it was ready within {self.command.timeout_seconds:g} s"
+            limit = written_out_seconds(self.command.timeout_seconds)
+            return f"{described_command} did not say it was ready within {limit}"
         description = f"{described_command} exited with code {self.exit_code}"
         first_error_line = first_non_blank_line(self.standard_error)
         if first_error_line is not None:

@@ -97,7 +97,7 @@ def test_a_program_that_outlasts_its_timeout_is_killed_with_everything_it_starte
     assert result.outcome == CommandOutcome.TIMED_OUT
     assert result.exit_code is None
     assert result.problem is not None
-    assert result.problem.endswith("` timed out after 1 s")
+    assert result.problem.endswith("` timed out after 1 second")
     assert elapsed_seconds < 5
     # The program it started was killed too. It may take a moment for the
     # system to clear it away once it is dead.
@@ -386,7 +386,7 @@ def test_a_background_program_that_never_says_it_is_ready_is_killed_and_reported
     assert start.outcome == BackgroundOutcome.TIMED_OUT
     assert start.program is None
     assert start.problem is not None
-    assert start.problem.endswith("did not say it was ready within 0.5 s")
+    assert start.problem.endswith("did not say it was ready within 0.5 seconds")
     assert time.monotonic() - started_at < 5
 
 
