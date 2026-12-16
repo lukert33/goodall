@@ -139,11 +139,13 @@ def test_antigravity_is_named_when_in_front_or_heard_from_whatever_else_is_there
     )
 
 
-def test_every_warning_says_what_to_do_next() -> None:
+def test_every_warning_but_the_claude_apps_says_what_to_do_next() -> None:
     entries = [focus("Claude", 0, 1), focus("ChatGPT", 0, 1), focus("Codex", 0, 1), focus("Antigravity", 0, 1)]
 
     warnings = timeline_gaps.gap_warnings(entries, STARTED_AT, SHOWN_UNTIL_AT, 0)
 
     assert len(warnings) == 4
-    for warning in warnings:
+    # The owner's words for the Claude app end with no next step (goodall-ui7k, 2026-12-16).
+    assert warnings[0].what_to_do_next == ""
+    for warning in warnings[1:]:
         assert "goodall annotate" in warning.what_to_do_next

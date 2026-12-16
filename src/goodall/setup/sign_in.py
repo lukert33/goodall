@@ -69,7 +69,7 @@ import os
 from pathlib import Path
 from typing import TextIO, cast
 
-from goodall.attribution.timeline_command import build_timeline_without_gap_warnings
+from goodall.attribution.timeline_command import build_timeline_after_work_block
 from goodall.capture import activitywatch_launch_agent
 from goodall.capture.work_block_commands import Clock, describe_moment, run_start
 from goodall.core import exit_codes
@@ -278,7 +278,7 @@ def start_recording(terminal: Terminal, runner: Runner, clock: Clock) -> int:
         clock,
         workstream=settings.main_workstream,
         background=notifications.SIGN_IN,
-        timeline_builder=build_timeline_without_gap_warnings,
+        timeline_builder=build_timeline_after_work_block,
     )
 
 

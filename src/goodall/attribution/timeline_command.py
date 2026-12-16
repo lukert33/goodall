@@ -126,7 +126,7 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
     """Build this eval's timeline again, from its log directory and record repo (goodall.attribution.timeline).
 
     Called by `goodall timeline` and `goodall analyze`, and, through
-    `build_timeline_after_work_block`, once a work block has ended and its
+    `build_timeline_and_gap_warnings`, once a work block has ended and its
     copies are made. Never raises for anything on the disk.
     """
     return timeline.build_timeline(
@@ -136,7 +136,7 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
     )
 
 
-def build_timeline_after_work_block(
+def build_timeline_and_gap_warnings(
     eval_reading: EvalForThisAccount, now: datetime, ended_work_block_ids: Collection[str]
 ) -> TimelineOutcome:
     """The timeline builder the command line hands to goodall start, stop, pause and status.
@@ -157,7 +157,7 @@ def build_timeline_after_work_block(
     the newest: when the build failed, the timeline is the last good one,
     and no gap warning is given.
     """
-    outcome = build_timeline_without_gap_warnings(eval_reading, now, ended_work_block_ids)
+    outcome = build_timeline_after_work_block(eval_reading, now, ended_work_block_ids)
     if not outcome.built:
         return outcome
     log_directory = eval_reading.local_settings.log_directory.path
@@ -176,7 +176,7 @@ def build_timeline_after_work_block(
     return outcome
 
 
-def build_timeline_without_gap_warnings(
+def build_timeline_after_work_block(
     eval_reading: EvalForThisAccount, now: datetime, ended_work_block_ids: Collection[str]
 ) -> TimelineOutcome:
     """The timeline builder for a command that ends a work block but does not tell a person of its gaps.
