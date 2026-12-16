@@ -32,7 +32,7 @@ from pathlib import Path
 
 from goodall.capture import telemetry_capture
 from goodall.capture.telemetry_capture import ReceiverRecord
-from goodall.core.durations import describe_seconds
+from goodall.core.durations import written_out_seconds
 from goodall.core.runner import (
     BackgroundOutcome,
     BackgroundProgram,
@@ -127,7 +127,7 @@ def describe_start_problem(start: BackgroundStart) -> str:
     if start.outcome == BackgroundOutcome.COULD_NOT_START:
         return f"it could not be started: {start.start_error}"
     if start.outcome == BackgroundOutcome.TIMED_OUT:
-        return f"it did not say it was listening within {describe_seconds(start.command.timeout_seconds)}"
+        return f"it did not say it was listening within {written_out_seconds(start.command.timeout_seconds)}"
     return "it did not say which port it was listening on"
 
 
