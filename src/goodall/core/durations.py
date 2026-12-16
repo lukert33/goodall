@@ -1,17 +1,44 @@
-"""Lengths of time written out for a person's sentences.
+"""Writing a length of time out in words, for a sentence: `2 hours and 5 minutes`, `5 seconds`.
 
-Called by the places that put a length of time inside a sentence: the
-runner's timeout messages and the work block summary's focus rows. The
-owner's rule, 2026-12-16: in sentences, write out "hours", "minutes" and
-"seconds"; keep abbreviations such as `2 min 5 s` for labels, such as a
-timeline row's length or a table cell. A function that builds a label keeps
-its own short form, so look at where a text is shown before choosing.
+The owner, 2026-12-16: in sentences, write out "minutes", "seconds" and
+"hours", and keep abbreviations such as "24 min" for labels and fact values,
+like a timeline row or goodall logs' "Ended" fact. So a caller building a
+sentence uses this module, and one building a label keeps its own short form
+(goodall.capture.work_block_commands.describe_duration).
 
-The trap: the same length is often built once and shown twice, once in a
-sentence and once in a label. Build each where it is shown.
+It lives in core because both capture and attribution build such sentences,
+and capture may not import attribution (AGENTS.md, invariant 8). It is
+standard library only, so the hook path may use it (invariant 7).
+
+Called by goodall.capture (the work block's sentences and notifications, the
+telemetry receiver's start problem) and goodall.attribution.timeline_gaps.
 """
 
 from datetime import timedelta
+
+
+def describe_time(duration: timedelta) -> str:
+    """A length of time for a sentence, in whole minutes: `24 minutes`, `1 hour and 5 minutes`.
+
+    Seconds are dropped: anything under a minute is `under a minute`, never
+    `0 minutes`.
+    """
+    if duration < timedelta(minutes=1):
+        return "under a minute"
+    total_minutes = int(duration.total_seconds() // 60)
+    hours, minutes = divmod(total_minutes, 60)
+    if hours == 0:
+        return counted(minutes, "minute")
+    if minutes == 0:
+        return counted(hours, "hour")
+    return f"{counted(hours, 'hour')} and {counted(minutes, 'minute')}"
+
+
+def describe_seconds(seconds: float) -> str:
+    """A number of seconds for a sentence, such as a command's timeout: `1 second`, `0.5 seconds`."""
+    if seconds == 1:
+        return "1 second"
+    return f"{seconds:g} seconds"
 
 
 def counted(count: int, unit: str) -> str:
