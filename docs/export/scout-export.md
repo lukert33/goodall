@@ -170,6 +170,16 @@ given after they were written, in UTC like every time in an export.
   a block is replaced whole, so a reminder in the same text goes with it.
   The prompt's human-action info event gets the same note in its
   `data.text`, or `data.arguments` for a slash command.
+- **A slash command's expansion.** Claude Code writes the prompt a slash
+  command expands into as a user line of its own, marked `isMeta`, whose
+  parent (`parentUuid`) is the command's line, and repeats the arguments
+  in it (`ARGUMENTS: ...`). Scout's importer passes over the command's
+  line but imports the expansion, so each verbatim copy of the noted
+  arguments in it gets the note too, on that line and on any `isMeta`
+  line chained after it. The rest of the expansion is the command's own
+  text, never given, and stays; an argument as short as a single word is
+  replaced wherever it appears there. Each copy counts in
+  `goodall_given_words_noted`.
 - **Nothing it reads is changed.** As for a session kept under two project
   folders, Scout's importer reads a folder made for it in the account's
   temporary folder, where a transcript with noted lines is a new copy,
@@ -182,7 +192,9 @@ given after they were written, in UTC like every time in an export.
   that cannot be opened: the export, plain or redacted, writes nothing,
   because going on could put given words into it. The message names the
   file and line, and says to update goodall for a newer line, and
-  otherwise to report it.
+  otherwise to report it. A copied transcript that cannot be read stops
+  the export the same way; the message names the file and says to make
+  sure this macOS user account can read it.
 - Only Claude Code transcripts reach this export, so only the record's
   `claude` sessions apply. A Codex or Antigravity import added later has to
   honor the record too.

@@ -44,7 +44,8 @@ Design decisions a reader would otherwise reverse-engineer:
   cannot be read whole stops the export, plain or redacted, and nothing is
   written: going on without it could put words that were given into the
   export. The record cannot be rebuilt, so the failure never suggests
-  deleting it.
+  deleting it. A copied transcript that cannot be read stops the export
+  the same way (TranscriptUnreadable), for the same reason.
 - Telemetry is not exported yet: Scout's claude_code importer reads
   transcripts only, and goodall's telemetry files have no mapping to Inspect
   events decided. Whatever later maps them drops the attributes that
@@ -107,7 +108,7 @@ from goodall.export.redaction import (
     Redactor,
     read_term_list,
 )
-from goodall.export.scout_additions import gather_additions, rules_versions
+from goodall.export.scout_additions import TranscriptUnreadable, gather_additions, rules_versions
 from goodall.export.sessions_given import SessionsGivenTooNew, read_sessions_given, sessions_given_file
 
 # Where the database goes unless --output says otherwise, inside the log directory
@@ -263,9 +264,13 @@ def export_scout(output: Path | None, redact: bool = False, incident: Path | Non
         result.failures.append(sessions_given_unreadable_failure(log_directory, " ".join(sessions_given.problems)))
         return result
 
-    additions = gather_additions(
-        settings.record_repo.path, log_directory, eval_config_reading.name, sessions_given.sessions
-    )
+    try:
+        additions = gather_additions(
+            settings.record_repo.path, log_directory, eval_config_reading.name, sessions_given.sessions
+        )
+    except TranscriptUnreadable as unreadable:
+        result.failures.append(transcript_unreadable_failure(describe_os_error(unreadable.reading_error)))
+        return result
     result.warnings.extend(additions.warnings)
     built_at = datetime.now(UTC)
     evidence = evidence_header_for(
@@ -641,6 +646,24 @@ def sessions_given_unreadable_failure(log_directory: Path, problem: str) -> Fail
             f"Leave {sessions_given_file(log_directory)} as it is: goodall cannot rebuild it. If it cannot be "
             "opened, make sure this macOS user account can read it and run goodall export scout again. "
             "Otherwise, report it to whoever looks after goodall, naming the file and line above."
+        ),
+    )
+
+
+def transcript_unreadable_failure(problem: str) -> Failure:
+    """The failure for a copied transcript that could not be read."""
+    return Failure(
+        kind="transcript_unreadable",
+        what_happened=(
+            f"goodall did not export, because it could not read a copied transcript: {problem} Nothing was exported."
+        ),
+        why=(
+            "The export is built from every copied transcript. Leaving one out would export a session in part, "
+            "and could let in words that were given to an agent at your request."
+        ),
+        what_to_do_next=(
+            "Leave the file as it is, since it is goodall's copy of the transcript, and make sure this macOS user "
+            "account can read it. Then run goodall export scout again."
         ),
     )
 

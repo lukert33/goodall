@@ -137,6 +137,19 @@ NOTED_ACTION_KINDS = (*PERSONS_PROMPT_KINDS, SLASH_COMMAND)
 NOTED_ACTION_FIELDS = ("text", "arguments")
 
 
+class TranscriptUnreadable(Exception):
+    """A copied transcript could not be read, so the export cannot be built from all of them.
+
+    `reading_error` is the OSError that stopped the reading; its filename
+    names the transcript. Raised by gather_additions, and turned into a
+    failure by goodall.export.scout_export.
+    """
+
+    def __init__(self, reading_error: OSError) -> None:
+        super().__init__(str(reading_error))
+        self.reading_error = reading_error
+
+
 @dataclass(frozen=True)
 class AddedEvent:
     """One event goodall adds to the database, as plain values in Inspect's words.
@@ -248,6 +261,10 @@ def gather_additions(
     count twice. `sessions_given` is the record of sessions whose words
     were given to an agent (goodall.export.sessions_given), which the
     caller reads and refuses to go on without. It writes nothing.
+
+    Raises TranscriptUnreadable when a copied transcript cannot be read:
+    going on without it would export a session in part, and could carry
+    words that were given to an agent.
     """
     warnings: list[Failure] = []
     work_blocks = read_records(record_repo, records.WORK_BLOCKS_FOLDER, "*.json", records.parse_work_block_record)
@@ -272,12 +289,15 @@ def gather_additions(
     transcripts_folder = log_directory / TRANSCRIPTS_FOLDER_NAME
     session_files_by_id: dict[str, list[Path]] = {}
     parse_results: dict[Path, ParseResult] = {}
-    for session_file in main_session_files(transcripts_folder):
-        session_files_by_id.setdefault(session_file.stem, []).append(session_file)
-        for transcript_file in [session_file, *subagent_files(session_file)]:
-            parse_results[transcript_file] = parse_human_actions(transcript_file)
+    try:
+        for session_file in main_session_files(transcripts_folder):
+            session_files_by_id.setdefault(session_file.stem, []).append(session_file)
+            for transcript_file in [session_file, *subagent_files(session_file)]:
+                parse_results[transcript_file] = parse_human_actions(transcript_file)
+        given_words = noted_transcripts(transcripts_folder, sessions_given)
+    except OSError as reading_error:
+        raise TranscriptUnreadable(reading_error) from reading_error
     kept_elsewhere = entries_kept_elsewhere(parse_results)
-    given_words = noted_transcripts(transcripts_folder, sessions_given)
 
     claude_sessions: dict[str, ClaudeSessionAdditions] = {}
     for session_id, session_files in session_files_by_id.items():

@@ -243,3 +243,109 @@ def test_a_redacted_export_carries_the_note_whole_even_when_a_term_is_one_of_its
     assert NOTE in everything
     working = read_transcripts(redacted)[WORKING_SESSION]
     assert human_action_texts(working) == [NOTE]
+
+
+# A session in which the person ran a slash command with arguments.
+COMMAND_SESSION = "66666666-7777-4888-8999-aaaaaaaaaaaa"
+
+
+def write_command_session(pretend_eval: PretendEval) -> None:
+    """A slash command with arguments, the prompt Claude Code expanded it into, and a reply.
+
+    Claude Code writes the expansion as a line of its own, marked `isMeta`,
+    whose parent is the command's line, and repeats the arguments in it.
+    Scout's importer passes over the command's line but imports the expansion.
+    """
+    command_text = (
+        "<command-message>review is running…</command-message>\n"
+        "<command-name>/review</command-name>\n"
+        "<command-args>the made-up login page</command-args>"
+    )
+    expansion_text = "Made-up review instructions.\n\nARGUMENTS: the made-up login page"
+    command_entries = [
+        entry(
+            COMMAND_SESSION,
+            type="user",
+            uuid="r-1",
+            parentUuid=None,
+            timestamp="2026-11-16T09:20:00.000Z",
+            origin={"kind": "human"},
+            message={"role": "user", "content": command_text},
+        ),
+        entry(
+            COMMAND_SESSION,
+            type="user",
+            uuid="r-2",
+            parentUuid="r-1",
+            timestamp="2026-11-16T09:20:00.100Z",
+            isMeta=True,
+            message={"role": "user", "content": [{"type": "text", "text": expansion_text}]},
+        ),
+        entry(
+            COMMAND_SESSION,
+            type="assistant",
+            uuid="r-3",
+            parentUuid="r-2",
+            timestamp="2026-11-16T09:20:05.000Z",
+            message={
+                "id": "msg_r",
+                "type": "message",
+                "role": "assistant",
+                "model": "example-model",
+                "content": [{"type": "text", "text": "A made-up review."}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 1, "output_tokens": 1},
+            },
+        ),
+    ]
+    write_jsonl(
+        pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{COMMAND_SESSION}.jsonl", command_entries
+    )
+
+
+@needs_scout
+@pytest.mark.parametrize("redact", [False, True])
+def test_a_given_slash_commands_arguments_are_noted_in_the_prompt_claude_code_expanded_it_into(
+    pretend_eval: PretendEval, redact: bool
+) -> None:
+    write_command_session(pretend_eval)
+    record_sessions_given(pretend_eval.log_directory, [("claude", COMMAND_SESSION)], GIVEN_AT)
+    arguments = ["export", "scout"]
+    database = pretend_eval.default_database
+    if redact:
+        arguments.append("--redact")
+        database = pretend_eval.log_directory / "exports" / "scout-redacted"
+
+    run = run_goodall(arguments)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    everything = everything_in_the_database(database)
+    assert "made-up login page" not in everything
+    assert "A made-up review." not in everything
+    # The expansion's own text was never given.
+    assert "Made-up review instructions." in everything
+    assert f"ARGUMENTS: {NOTE}" in everything
+    command = read_transcripts(database)[COMMAND_SESSION]
+    # The arguments, their copy in the expansion, and the reply.
+    assert command.metadata["goodall_given_words_noted"] == 3
+
+
+@needs_scout
+def test_a_copied_transcript_that_cannot_be_read_stops_the_export_and_says_what_to_do(
+    pretend_eval: PretendEval,
+) -> None:
+    write_command_session(pretend_eval)
+    record_sessions_given(pretend_eval.log_directory, [("claude", COMMAND_SESSION)], GIVEN_AT)
+    unreadable = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{COMMAND_SESSION}.jsonl"
+    unreadable.chmod(0)
+    try:
+        run = run_goodall(["export", "scout"])
+    finally:
+        unreadable.chmod(0o644)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not (pretend_eval.log_directory / "exports").exists()
+    message = " ".join((run.standard_output + run.standard_error).split())
+    assert "Nothing was exported" in message
+    assert str(unreadable) in message
+    assert "make sure this macOS user account can read it" in message

@@ -247,3 +247,70 @@ def test_a_prompt_in_blocks_has_each_block_with_words_noted_and_a_block_of_harne
     assert content[1] == {"type": "text", "text": NOTE_ON_DECEMBER_14}
     assert content[2] == blocks[2]
     assert noted[transcript].noted_blocks == 1
+
+
+def a_slash_command_and_its_expansion(arguments: str) -> list[dict[str, Any]]:
+    """A slash command with arguments, the prompt Claude Code expanded it into, and a reply.
+
+    Claude Code writes the expansion as a line of its own, marked `isMeta`,
+    whose parent is the command's line, and repeats the arguments in it.
+    """
+    review = (
+        "<command-message>review is running…</command-message>\n"
+        "<command-name>/review</command-name>\n"
+        f"<command-args>{arguments}</command-args>"
+    )
+    expansion_text = f"Made-up review instructions. Review {arguments} now.\n\nARGUMENTS: {arguments}"
+    expansion = user("u-2", 1, [{"type": "text", "text": expansion_text}], parentUuid="u-1", isMeta=True)
+    del expansion["origin"]
+    return [
+        user("u-1", 0, review, parentUuid=None),
+        expansion,
+        assistant("a-3", 5, [{"type": "text", "text": "A made-up review."}], parentUuid="u-2"),
+    ]
+
+
+def test_a_slash_commands_expansion_has_its_copy_of_the_arguments_noted_and_the_skills_own_text_kept(
+    tmp_path: Path,
+) -> None:
+    transcripts_folder = tmp_path / "transcripts"
+    transcript = write_transcript(transcripts_folder, a_slash_command_and_its_expansion("the made-up login page"))
+
+    noted = noted_transcripts(transcripts_folder, given(SESSION, FIRST_AT + timedelta(hours=1)))
+
+    lines = noted[transcript]
+    assert sorted(lines.lines) == [1, 2, 3]
+    expansion = line_record(lines.lines[2])["message"]["content"][0]["text"]
+    assert expansion == (
+        f"Made-up review instructions. Review {NOTE_ON_DECEMBER_14} now.\n\nARGUMENTS: {NOTE_ON_DECEMBER_14}"
+    )
+    # The arguments, two copies of them in the expansion, and the reply.
+    assert lines.noted_blocks == 4
+    # The expansion is Claude Code's, not a prompt of the person's.
+    assert lines.noted_prompts == {1: NOTE_ON_DECEMBER_14}
+
+
+def test_an_expansion_is_left_alone_when_its_command_was_not_given(tmp_path: Path) -> None:
+    transcripts_folder = tmp_path / "transcripts"
+    transcript = write_transcript(transcripts_folder, a_slash_command_and_its_expansion("the made-up login page"))
+
+    # Given before any of it was written, so none of it was given.
+    noted = noted_transcripts(transcripts_folder, given(SESSION, FIRST_AT - timedelta(hours=1)))
+
+    assert transcript not in noted
+
+
+def test_a_noted_line_holding_a_lone_surrogate_is_written_as_the_same_json_value(tmp_path: Path) -> None:
+    # A lone surrogate is legal in a JSON string, escaped, but has no UTF-8 form.
+    transcripts_folder = tmp_path / "transcripts"
+    lines = a_working_session()
+    lines[1]["message"]["content"][2]["input"] = {"command": "echo \ud83d"}
+    transcript = write_transcript(transcripts_folder, lines)
+
+    noted = noted_transcripts(transcripts_folder, given(SESSION, FIRST_AT + timedelta(seconds=30)))
+
+    noted_line = noted[transcript].lines[2]
+    assert noted_line.isascii()
+    reply_blocks = line_record(noted_line)["message"]["content"]
+    assert reply_blocks[1]["text"] == NOTE_ON_DECEMBER_14
+    assert reply_blocks[2]["input"] == {"command": "echo \ud83d"}

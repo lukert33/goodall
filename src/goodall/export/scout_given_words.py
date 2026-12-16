@@ -48,9 +48,20 @@ Decisions a reader would otherwise reverse-engineer:
   taken out (session words rule 2). Such a block is replaced whole, so a
   reminder written in the same text goes with it. Images, reasoning, tool
   calls and tool results stay.
+- A slash command's arguments are also repeated in the prompt Claude Code
+  expands the command into: user lines marked `isMeta`, the first one's
+  `parentUuid` the command's line ("...ARGUMENTS: <the arguments>").
+  Scout's importer passes over the command's line but imports the
+  expansion, so each verbatim copy of the noted arguments there is
+  replaced by the note too, and counted. The rest of the expansion is the
+  command's own text, never given, and stays. The trap: an argument of
+  one short word is replaced wherever that word appears in the expansion,
+  since telling the copy from the command's own text would mean guessing.
 - The raw copies are never changed (invariant 2). A noted line is a new
   JSON line, written compactly as Claude Code writes them; the import
-  folder puts it in a new file in place of the raw line.
+  folder puts it in a new file in place of the raw line. It is written
+  with ASCII escapes, the same JSON value, because a line may hold a lone
+  surrogate (an escaped half of an emoji), which has no UTF-8 form.
 - Only Claude Code transcripts reach the Scout export today, so only the
   record's `claude` sessions apply. When a Codex or Antigravity import into
   Scout is added, it must honor the record too.
@@ -122,7 +133,8 @@ class NotedLines:
     `lines` holds each noted line's new content, by line number counted as
     goodall's parsers count them, without its line ending. `noted_blocks`
     counts what was replaced: each reply block, prompt block, queued prompt
-    and slash command's arguments. `noted_prompts` is the note put in place
+    and slash command's arguments, and each copy of those arguments in the
+    prompt the command expanded into. `noted_prompts` is the note put in place
     of each prompt that is one of this transcript's own human actions, by
     line number, for the human action's event.
     """
@@ -196,23 +208,121 @@ def noted_lines_of(transcript: Path, given_times: dict[str, list[datetime]]) -> 
                 line_parts.append(part)
 
     lines_copied = copied_lines(records, own_session)
+    noted_records: dict[int, dict[str, Any]] = {}
     for line_number, line_parts in sorted(parts_by_line.items()):
         note = note_for(first_given_by_line[line_number])
-        record = copy.deepcopy(records_by_line[line_number])
+        original = records_by_line[line_number]
+        record = noted_records.get(line_number, copy.deepcopy(original))
         replaced = 0
         prompt_noted = False
+        arguments_noted = False
         for part in line_parts:
             part_replaced = put_note_in_place(record, part, note)
             replaced += part_replaced
             if part_replaced > 0 and part.turn_kind != TURN_REPLY:
                 prompt_noted = True
+            if part_replaced > 0 and part.entry_kind == SLASH_COMMAND:
+                arguments_noted = True
         if replaced == 0:
             continue
-        noted_lines.lines[line_number] = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        noted_records[line_number] = record
         noted_lines.noted_blocks += replaced
         if prompt_noted and line_number not in lines_copied:
             noted_lines.noted_prompts[line_number] = note
+        if arguments_noted:
+            noted_lines.noted_blocks += note_arguments_in_expansion(original, records, noted_records, note)
+    for line_number, record in noted_records.items():
+        # ASCII escapes keep a lone surrogate, which has no UTF-8 form, as
+        # the same JSON value Claude Code wrote.
+        noted_lines.lines[line_number] = json.dumps(record, ensure_ascii=True, separators=(",", ":")).encode("ascii")
     return noted_lines
+
+
+def note_arguments_in_expansion(
+    command: dict[str, Any], records: Sequence[NumberedRecord], noted_records: dict[int, dict[str, Any]], note: str
+) -> int:
+    """Put `note` in place of each copy of a slash command's arguments in the prompt it expanded into; return how many.
+
+    Claude Code writes the prompt a command expands into as user lines of
+    its own, marked `isMeta`, the first one's parent the command's line, and
+    repeats the arguments in it ("ARGUMENTS: ..."). Scout's importer passes
+    over the command's line but imports the expansion, so without this the
+    given arguments would reach the export there. The rest of the expansion
+    is the command's own text, never given, and is kept. Noted expansion
+    lines are added to, or changed in, `noted_records`.
+    """
+    command_id = command.get("uuid")
+    message = command.get("message")
+    if not isinstance(command_id, str) or not isinstance(message, dict):
+        return 0
+    arguments = command_arguments_of(message.get("content"))
+    if not arguments:
+        return 0
+    # Longest first, so an argument that holds another is replaced whole.
+    arguments_pattern = re.compile("|".join(re.escape(words) for words in sorted(arguments, key=len, reverse=True)))
+    replaced = 0
+    belonging_ids = {command_id}
+    for line_number, record in records:
+        if isinstance(record, UnreadableLine) or not is_expansion_line(record, belonging_ids):
+            continue
+        belonging_ids.add(record["uuid"])
+        expansion = noted_records.get(line_number, copy.deepcopy(record))
+        expansion_message = expansion.get("message")
+        if not isinstance(expansion_message, dict):
+            continue
+        expansion_message["content"], line_replaced = content_with_pattern_noted(
+            expansion_message.get("content"), arguments_pattern, note
+        )
+        if line_replaced > 0:
+            noted_records[line_number] = expansion
+            replaced += line_replaced
+    return replaced
+
+
+def is_expansion_line(record: dict[str, Any], belonging_ids: set[str]) -> bool:
+    """Whether a line is part of a slash command's expansion.
+
+    That is a user line Claude Code marked `isMeta`, whose parent is the
+    command's line or an earlier line of its expansion.
+    """
+    return (
+        record.get("type") == "user"
+        and record.get("isMeta") is True
+        and record.get("parentUuid") in belonging_ids
+        and isinstance(record.get("uuid"), str)
+    )
+
+
+def command_arguments_of(content: Any) -> list[str]:
+    """The words inside each `<command-args>` span of a slash command's content that holds any, trimmed."""
+    texts = []
+    if isinstance(content, str):
+        texts.append(content)
+    elif isinstance(content, list):
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+                texts.append(block["text"])
+    arguments = []
+    for text in texts:
+        for match in COMMAND_ARGUMENTS_PATTERN.finditer(text):
+            words = match.group(2).strip()
+            if words != "" and words not in arguments:
+                arguments.append(words)
+    return arguments
+
+
+def content_with_pattern_noted(content: Any, pattern: re.Pattern[str], note: str) -> tuple[Any, int]:
+    """A message's content with each match of `pattern` in its text replaced by `note`, and how many."""
+    if isinstance(content, str):
+        return pattern.subn(lambda _match: note, content)
+    if not isinstance(content, list):
+        return content, 0
+    replaced = 0
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str):
+            block["text"], block_replaced = pattern.subn(lambda _match: note, block["text"])
+            replaced += block_replaced
+    return content, replaced
 
 
 def may_name_a_session(transcript: Path, given_times: dict[str, list[datetime]]) -> bool:
