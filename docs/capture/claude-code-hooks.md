@@ -467,6 +467,39 @@ prompt only inside that notice: one entry with `"type": "system"`,
 the same text as on screen, prompt included. There is no `"type": "user"`
 entry for it, and the transcript's `last-prompt` entry still names the
 prompt before it.
+## When the Mac sleeps or restarts
+
+Closing the lid or letting the Mac sleep does not end a Claude session.
+The session's process waits through the sleep and goes on in the same
+transcript file, with the same session id, when the Mac wakes. No
+`SessionEnd` or `SessionStart` hook runs. A turn that was running carries on
+after the wake. A tool call that was running when the Mac slept gets its
+result written after the wake. A model request the sleep cut short leaves an
+assistant entry whose text begins `API Error: Your computer went to sleep
+mid-response`, and the turn then goes on.
+
+The transcript is left intact: no line is lost or cut short. Nothing is
+written while the Mac sleeps, with one exception. A scheduled task in the
+Claude desktop app can start during a dark wake while the lid is still
+closed, and its entries carry those times.
+
+When a work block is open across a long sleep, goodall closes it as
+`inferred`, ending at the last heartbeat before the sleep. A turn that
+carries on after the wake falls outside that work block.
+
+An orderly restart does end the session's process. After the restart, the
+Claude desktop app resumed the session in the same transcript file, and
+`SessionStart` ran with the source `resume`. Those hook entries carry times
+earlier than the line written just before them, so the times in a
+transcript are not always in file order. Whether `SessionEnd` ran at the
+restart is not known, because no work block was open to record it.
+
+Seen on the development Mac between 2026-12-11 and 2026-12-16 with Claude
+Code 2.1.326, by setting pmset's log of sleeps and wakes against the
+transcripts and heartbeats of that time (goodall-fs9.8). These were three
+lid closes, three low-battery sleeps of up to six hours, and one restart. A
+forced power-off was not tested. A session killed with `SIGKILL` runs no
+hooks (goodall-fs9.1).
 
 ## Exit codes Claude Code sees
 

@@ -17,7 +17,11 @@ Each answer says where it comes from:
 - **documented**: the app's official documentation, linked;
 - **source**: the app's own source code, linked (Codex is open source);
 - **hand-tested**: run on this Mac on 2026-12-16, in a Claude Code 2.1.326
-  session, with no Claude Code sandbox turned on;
+  session, with no Claude Code sandbox turned on; for Codex, run the same
+  day with `codex exec` 0.177.1 (the command line bundled inside the
+  ChatGPT app), in a scratch git folder, with the Claude Code marks removed
+  from its environment and Codex's own sandbox in its `read-only` and
+  `workspace-write` modes (Beads `goodall-4ev6.11.9`);
 - **unknown**: neither, with the safe fallback goodall takes.
 
 ## Q1. How the command waits for the page's answer
@@ -30,7 +34,7 @@ take minutes to read the page.
 | App | What happens to a command that runs long | Source |
 |---|---|---|
 | Claude Code | Foreground commands get 2 minutes unless the model asks for more, 10 minutes at most. A command still running at its timeout is **moved to the background, not stopped**, and the model is told when it ends. In a session a person works in (terminal, desktop app, VS Code) background commands have no time limit; in an unattended one (`claude -p`, the Agent SDK, cloud) they get 30 minutes by default and 2 hours at most. A command a subagent started stops when that subagent ends. | documented: [tools reference, timeout and background commands](https://code.claude.com/docs/en/tools-reference); [environment variables](https://code.claude.com/docs/en/env-vars) (`BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS`). hand-tested: a 4-second command with a 2-second timeout was moved to the background and finished with its output and exit code. |
-| Codex | Codex's default command tool (unified exec) returns to the model after at most 30 seconds (`MAX_YIELD_TIME_MS`) and **keeps the process running**; the model then polls it, waiting up to 5 minutes a poll (`DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS`). The older one-shot command tool defaults to a 10-second timeout (`DEFAULT_EXEC_COMMAND_TIMEOUT_MS`) that the model can raise. | source: [`unified_exec/mod.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/unified_exec/mod.rs), [`exec.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/exec.rs). Not hand-tested: the codex CLI is not installed here. |
+| Codex | Codex's default command tool (unified exec) returns to the model after at most 30 seconds (`MAX_YIELD_TIME_MS`) and **keeps the process running**; the model then polls it, waiting up to 5 minutes a poll (`DEFAULT_MAX_BACKGROUND_TERMINAL_TIMEOUT_MS`). The older one-shot command tool defaults to a 10-second timeout (`DEFAULT_EXEC_COMMAND_TIMEOUT_MS`) that the model can raise. | source: [`unified_exec/mod.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/unified_exec/mod.rs), [`exec.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/exec.rs). hand-tested: a command that slept 300 seconds returned its first line after about 1 second and kept running; the model polled it 11 times, about 30 seconds each, and saw it finish with exit code 0. |
 | Antigravity | Not in its documentation. | unknown |
 
 **Recommendation: one blocking call, as ADR 0048 has it.** The command
@@ -51,13 +55,15 @@ means a later request never uses that old answer. The person asks again.
 | App | What the model sees of a command's output | Source |
 |---|---|---|
 | Claude Code | Up to about 30,000 characters inline. Past that, the model gets a 2,000-character preview and the path of a file Claude Code saved the whole output to, which it reads when it needs the rest. `bashOutputMaxChars` can raise the inline limit to 128,000. | documented: [tools reference, output limits](https://code.claude.com/docs/en/tools-reference) |
-| Codex | 10,000 bytes by default (the model's `truncation_policy`), changeable with `tool_output_token_limit`; unified exec also caps a call at 10,000 tokens by default. What is past the limit is cut out of the middle. | source: [`model_info.rs`](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/model_info.rs), [`unified_exec/mod.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/unified_exec/mod.rs) |
+| Codex | 10,000 bytes by default (the model's `truncation_policy`), changeable with `tool_output_token_limit`; unified exec also caps a call at 10,000 tokens by default. What is past the limit is cut out of the middle. | source: [`model_info.rs`](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/model_info.rs), [`unified_exec/mod.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/unified_exec/mod.rs). hand-tested: 1,000 numbered lines, 41,000 characters (about 10,250 tokens), printed twice. Once the model saw lines 1 to 244 and 757 to 1,000, about 19,500 characters; once all but lines 473 to 524, about 39,000. Each time the cut was in the middle, and the model was told only `Warning: truncated output (original token count: 10250)` and `…5250 tokens truncated…`, never which lines. |
 | Antigravity | Not in its documentation. | unknown |
 
 Two things follow. Past 30,000 characters Claude Code itself writes the
 words to a file in its session folder, a copy ADR 0048 means to avoid, so
 goodall must stay under that limit, not rely on it. And Codex cuts the
-middle out silently, so the cut must be goodall's.
+middle out, telling the model only how many tokens it dropped, and how much
+it keeps varied from one call to the next (Q2's hand test), so the cut must
+be goodall's.
 
 **Recommendation: goodall cuts, at whole sessions, below each app's
 limit.** At most 25,000 characters per call for Claude Code, and 8,000
@@ -78,7 +84,7 @@ amendment is under "For the owner".
 | App | What its commands carry | Source |
 |---|---|---|
 | Claude Code | `CLAUDECODE=1`, and `CLAUDE_CODE_SESSION_ID`, which matches the session's `<id>.jsonl` under `~/.claude/projects/`. Claude Code's IDE extensions also set `CLAUDECODE=1` in their integrated terminals. | documented: [environment variables](https://code.claude.com/docs/en/env-vars). hand-tested: both set here, and the id named an existing session file. |
-| Codex | `CODEX_THREAD_ID` (and `CODEX_SESSION_ID`, `CODEX_VERSION`); inside its sandbox also `CODEX_SANDBOX=seatbelt`. Codex's session files are `~/.codex/sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`. Not in OpenAI's documentation. | source: [`shell_environment.rs`](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/shell_environment.rs), [`exec_env.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/exec_env.rs), [`spawn.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/spawn.rs) |
+| Codex | `CODEX_THREAD_ID` (and `CODEX_SESSION_ID`, `CODEX_VERSION`); inside its sandbox also `CODEX_SANDBOX=seatbelt`. Codex's session files are `~/.codex/sessions/<year>/<month>/<day>/rollout-<time>-<id>.jsonl`. Not in OpenAI's documentation. | hand-tested: a command saw exactly `CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS`, `CODEX_CI`, `CODEX_SANDBOX` (`seatbelt`), `CODEX_SANDBOX_NETWORK_DISABLED`, `CODEX_SESSION_ID`, `CODEX_THREAD_ID`, `CODEX_TOOL_CALL_ID` and `CODEX_VERSION`. `CODEX_THREAD_ID` and `CODEX_SESSION_ID` were equal and named the session's `rollout-…-<id>.jsonl`; a session run with `--ephemeral` leaves no such file, so goodall says "your agent" for it. source: [`shell_environment.rs`](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/shell_environment.rs), [`exec_env.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/exec_env.rs), [`spawn.rs`](https://github.com/openai/codex/blob/main/codex-rs/core/src/spawn.rs) |
 | Antigravity | Nothing in Google's documentation. Third-party detectors read `ANTIGRAVITY_AGENT=1` and `ANTIGRAVITY_TRAJECTORY_ID`. | unknown; third-party: [expo/agent-cli-detector](https://github.com/expo/agent-cli-detector/blob/main/src/agents.ts) |
 
 An environment variable is inherited, so a mark can be wrong without anyone
@@ -104,16 +110,15 @@ outside their home folder), and open the page with macOS `open`.
 | | Claude Code | Codex | Antigravity |
 |---|---|---|---|
 | Sandbox by default | Off until the person turns it on with `/sandbox`. | `workspace-write` with on-request approval in a trusted git folder; `read-only` otherwise. | On, in the default "Request Review" preset and in "Auto"; off in "Turbo". |
-| Read the folders | Yes: most files, apart from Claude Code's own sign-in token files and other listed credentials. | Yes: the whole disk is readable. Hand-tested with Codex's own base policy: `~/Downloads` read. | **No**: only the workspace, system folders and `read_file` rules are visible; user config folders are blocked. |
-| Write the log directory | **No**: working directories and `$TMPDIR` only. | **No**: the workspace and `/tmp` only. Hand-tested: a write to the home folder was refused. | **No**: project folders, temporary folders and `write_file` rules only. |
-| Open the browser | **No** in the sandbox: `open` fails with `procNotFound` ([anthropics/claude-code#52231](https://github.com/anthropics/claude-code/issues/52231)). Outside it, yes (hand-tested). | **No**: its policy grants no Launch Services lookup. Hand-tested: `open` failed under Codex's base policy and worked outside it. | unknown; it uses the same macOS Seatbelt mechanism, so likely no. |
+| Read the folders | Yes: most files, apart from Claude Code's own sign-in token files and other listed credentials. | Yes: the whole disk is readable. Hand-tested in `read-only` and `workspace-write`: `ls ~/Downloads` read every entry. | **No**: only the workspace, system folders and `read_file` rules are visible; user config folders are blocked. |
+| Write the log directory | **No**: working directories and `$TMPDIR` only. | **No**: the workspace and `/tmp` only. Hand-tested in both modes: `touch` in the home folder was not run; Codex asked for the person's approval first. | **No**: project folders, temporary folders and `write_file` rules only. |
+| Open the browser | **No** in the sandbox: `open` fails with `procNotFound` ([anthropics/claude-code#52231](https://github.com/anthropics/claude-code/issues/52231)). Outside it, yes (hand-tested). | **No**: its policy grants no Launch Services lookup. Hand-tested in both modes: `open https://example.com` exited 1 with `No application knows how to open URL … kLSExecutableIncorrectFormat` (error -10661). | unknown; it uses the same macOS Seatbelt mechanism, so likely no. |
 | Leaving the sandbox | The model retries outside it, with the person's approval or auto mode's. | The model asks for escalation; the person approves. | The agent asks to run outside it; Request Review always pauses for approval. |
 | Sources | documented: [sandboxing](https://code.claude.com/docs/en/sandboxing), [sandbox reference](https://code.claude.com/docs/en/sandbox-reference) | documented: [sandboxing](https://learn.chatgpt.com/codex/sandboxing), [approvals and security](https://learn.chatgpt.com/codex/agent-approvals-security); source: [`seatbelt.rs`](https://github.com/openai/codex/blob/main/codex-rs/sandboxing/src/seatbelt.rs), [`seatbelt_base_policy.sbpl`](https://github.com/openai/codex/blob/main/codex-rs/sandboxing/src/seatbelt_base_policy.sbpl) | documented: [terminal sandbox](https://antigravity.google/docs/sandbox), [agent permissions](https://antigravity.google/docs/permissions) |
 
-The Codex hand test ran macOS `sandbox-exec` with Codex's base policy plus
-full read access and one writable folder, which is what `workspace-write`
-builds; it left out the network and preferences parts, which grant no file
-or Launch Services access.
+The spike first imitated Codex's sandbox with macOS `sandbox-exec` and
+Codex's base policy. The Codex results in the table are from the later
+hand test with Codex itself (see the top of this doc), and agree with it.
 
 **Recommendation: in every sandbox the three apps ship, the command cannot
 do its work, so it checks before it opens the page and refuses with what to
@@ -129,7 +134,10 @@ not help: a sandboxed command still could not read the answer in
 macOS may also ask the person, once per app, whether that app may use the
 Downloads folder (its privacy protection for that folder applies to the app
 that started the command). Whether Codex and Antigravity trigger that
-prompt is unknown here.
+prompt is unknown here. The Codex hand test could not show it: its commands
+were started from a Claude Code session, so macOS judged the request as
+that terminal's, which already had access. Only Codex started from the
+ChatGPT app shows it.
 
 ## Q5. No eval set up
 
@@ -141,19 +149,22 @@ change to it. Nothing found here argues against it.
 
 ## What a person must still check
 
-The codex CLI is not installed on this Mac and Antigravity has only a
-window, so these need the owner's hands:
+Codex's answers are hand-tested now. Antigravity has only a window, so
+these need a person's hands; they are step 2 of Beads `goodall-diwj`
+("Ten minutes in the Antigravity and ChatGPT windows"):
 
 1. In Antigravity, have the agent run `env | grep -i antigravity` and report
    the names: confirms Q3.
 2. In Antigravity, have the agent run a command that takes 5 minutes
    (`python3 -c "import time; time.sleep(300)"`): does it wait, move it to
-   the background, or stop it? And print 40,000 characters
-   (`python3 -c "print('x' * 40000)"`): how much does the model see?
-   Confirms Q1 and Q2.
-3. In Codex and Antigravity, with their default sandbox, have the agent run
-   `ls ~/Downloads` and `open https://example.com`: confirms Q4 and shows
-   whether macOS asks about the Downloads folder.
+   the background, or stop it? And print 1,000 numbered lines
+   (`python3 -c "[print(f'line {i:04d} ' + 'x'*30) for i in range(1, 1001)]"`):
+   which lines does the model see? Confirms Q1 and Q2.
+3. In Antigravity, with its default sandbox, have the agent run
+   `ls ~/Downloads | wc -l` and `open https://example.com`: confirms Q4.
+4. In Antigravity and in the ChatGPT app's Codex, the first time each runs
+   `ls ~/Downloads`: does macOS ask whether the app may use the Downloads
+   folder?
 
 ## For the owner
 
