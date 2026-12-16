@@ -108,16 +108,21 @@ def turned_off_warning(setting_unreadable: bool) -> Failure:
             "Goodall does not look for a newer version, because check_for_updates in your local settings is not "
             "true or false."
         )
+        what_to_do_next = (
+            "Change that line in your local settings to check_for_updates = true, or to check_for_updates = false "
+            "to keep the check off."
+        )
     else:
         what_happened = "Goodall does not look for a newer version: your local settings say check_for_updates = false."
+        what_to_do_next = (
+            "Nothing, if you turned it off on purpose. To turn it on, change that line in your local settings to "
+            "check_for_updates = true."
+        )
     return Failure(
         kind="update_check_turned_off",
         what_happened=what_happened,
         why="Goodall will not tell you when a newer version is out.",
-        what_to_do_next=(
-            "Nothing, if you turned it off on purpose. To turn it on, change that line in your local settings to "
-            "check_for_updates = true."
-        ),
+        what_to_do_next=what_to_do_next,
     )
 
 
