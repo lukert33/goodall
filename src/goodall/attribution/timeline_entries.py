@@ -50,7 +50,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "19"
+TIMELINE_RULES_VERSION = "20"
 
 # Where a raw record is kept: the log directory (copies of each agent
 # app's files, and of ActivityWatch's data), the record repo (what
@@ -378,6 +378,10 @@ class TimelineEntry:
       work blocks it quoted from (`briefed_work_blocks`) and of each mistake
       it quoted, with the version quoted (`quoted_mistakes`), in the order
       its record gives them; both are empty for every other kind.
+      `memory_before` is, for a tool call that changed the agent's memory,
+      the pointer to Claude Code's backup of the memory file as it was just
+      before (a file-edit backup in the log directory), when one was copied;
+      it is None for every other entry.
       `in_subagent` is true for a line of a subagent's transcript or of a
       Codex rollout an agent started.
     - `model` is the model that wrote the entry, for an entry a model wrote
@@ -408,6 +412,7 @@ class TimelineEntry:
     briefed_work_blocks: tuple[RawRecordPointer, ...] = ()
     quoted_mistakes: tuple[QuotedMistakePointer, ...] = ()
     model: str | None = None
+    memory_before: RawRecordPointer | None = None
 
 
 def listed_tool(tool_name: str | None) -> str | None:
@@ -494,6 +499,11 @@ def entry_problems(entry: TimelineEntry) -> list[str]:
         problems.append("raw_record.kept_in is not on its list")
     if entry.raw_record.path.is_absolute() or ".." in entry.raw_record.path.parts:
         problems.append("raw_record.path does not stay inside its folder")
+    if entry.memory_before is not None:
+        if entry.memory_before.kept_in not in KEPT_IN:
+            problems.append("memory_before.kept_in is not on its list")
+        if entry.memory_before.path.is_absolute() or ".." in entry.memory_before.path.parts:
+            problems.append("memory_before.path does not stay inside its folder")
     listed_values: list[tuple[str, str | None, tuple[str, ...], bool]] = [
         ("source", entry.source, SOURCES, True),
         ("kind", entry.kind, KINDS, True),

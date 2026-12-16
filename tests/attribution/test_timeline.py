@@ -15,6 +15,7 @@ them may reach the timeline, in any column, or the terminal.
 """
 
 import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -533,6 +534,9 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("quoted_mistakes", "entry_id"): NUMBERS,
     ("quoted_mistakes", "raw_record_id"): NUMBERS,
     ("quoted_mistakes", "version"): COMMIT_IDS,
+    ("memory_backups", "id"): NUMBERS,
+    ("memory_backups", "entry_id"): NUMBERS,
+    ("memory_backups", "raw_record_id"): NUMBERS,
 }
 
 # The two columns that are not held to a list, each checked in its own way
@@ -556,6 +560,7 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
         assert sorted(table_names) == [
             "briefed_work_blocks",
             "entries",
+            "memory_backups",
             "metadata",
             "quoted_mistakes",
             "raw_records",
@@ -727,7 +732,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "8",
+        "schema_version": "9",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
         "codex_actor_label_rules_version": "6",
@@ -761,6 +766,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "work_block_id": None,
         "briefed_work_block_ids": [],
         "quoted_mistakes": [],
+        "memory_before": None,
         "raw_record": {
             "kept_in": "log_directory",
             "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
@@ -833,6 +839,7 @@ def test_goodall_timeline_says_goodall_started_a_session_with_its_purpose_and_th
         "work_block_id": work_block["id"],
         "briefed_work_block_ids": [],
         "quoted_mistakes": [],
+        "memory_before": None,
         "raw_record": {
             "kept_in": "log_directory",
             "path": f"goodall-started-sessions/{GOODALL_SESSION}.json",
@@ -912,6 +919,7 @@ def test_goodall_timeline_shows_an_agent_briefing_with_its_work_blocks_and_quote
         "work_block_id": None,
         "briefed_work_block_ids": [work_block["id"]],
         "quoted_mistakes": [{"mistake_id": BRIEFED_MISTAKE_ID, "version": BRIEFED_VERSION}],
+        "memory_before": None,
         "raw_record": {"kept_in": "record_repo", "path": path, "position": None, "content_block": None},
         "address": {
             "kept_in": "record_repo",
@@ -2220,11 +2228,13 @@ def tool_call_and_result(
     return call, result
 
 
-def run_a_work_block_with_memory(eval_account: EvalAccount) -> None:
+def run_a_work_block_with_memory(eval_account: EvalAccount, backups: dict[str, str] | None = None) -> None:
     """Start a work block in which the agent reads, writes and edits its memory and reads one ordinary file; stop it.
 
     Lines 1 and 2 read a memory file, 3 and 4 write a new one, 5 and 6 edit
-    the memory index, and 7 and 8 read an ordinary file.
+    the memory index, and 7 and 8 read an ordinary file. `backups`, when
+    given, are Claude Code's file-edit backups of the session, by file name
+    (`<file key>@v<version>`), written where Claude Code keeps them.
     """
     assert run_goodall(["start"], BLOCK_START).exit_code == 0
     asked_at = BLOCK_START + timedelta(minutes=5)
@@ -2245,9 +2255,75 @@ def run_a_work_block_with_memory(eval_account: EvalAccount) -> None:
     for number, line in enumerate(lines):
         timed_lines.append({**shared, **line, "timestamp": claude_timestamp(asked_at + timedelta(seconds=10 * number))})
     write_transcript(eval_account, timed_lines, asked_at + timedelta(seconds=10 * (len(lines) - 1)))
+    if backups is not None:
+        backups_folder = eval_account.claude_config_directory / "file-history" / CLAUDE_SESSION
+        backups_folder.mkdir(parents=True)
+        for backup_name, text in backups.items():
+            (backups_folder / backup_name).write_text(text)
     stop = run_goodall(["stop"], BLOCK_END)
     assert stop.exit_code == 0, stop.everything_printed
     assert "WARN" not in stop.standard_error, stop.standard_error
+
+
+def file_key_of(file_path: str) -> str:
+    """The name Claude Code gives a file's backups: the first 16 hex digits of the SHA-256 of its path."""
+    return hashlib.sha256(file_path.encode("utf-8")).hexdigest()[:16]
+
+
+MEMORY_INDEX_BEFORE_EDIT = "SYNTHETIC memory index before the edit\n"
+
+
+def test_a_change_to_agent_memory_points_at_the_backup_that_holds_the_memory_before_it_and_goodall_logs_prints_it(
+    eval_account: EvalAccount,
+) -> None:
+    # Claude Code took version 1 of the memory index just before the agent's
+    # first edit of it. The new memory file the agent wrote had no earlier
+    # text, so Claude Code kept no backup of it.
+    run_a_work_block_with_memory(eval_account, {f"{file_key_of(MEMORY_INDEX)}@v1": MEMORY_INDEX_BEFORE_EDIT})
+
+    run = run_goodall(["timeline", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    entries = json.loads(run.standard_output)["entries"]
+    before = []
+    for entry in entries:
+        before.append((entry["raw_record"]["position"], entry["kind"], entry["memory_before"]))
+    backup_path = None
+    for position, kind, memory_before in before:
+        if (position, kind) == (5, "tool_call"):
+            assert memory_before is not None
+            assert memory_before["kept_in"] == "log_directory"
+            backup_path = memory_before["path"]
+    assert backup_path is not None
+    assert backup_path.startswith("claude-config/")
+    assert backup_path.endswith(f"/file-history/{CLAUDE_SESSION}/{file_key_of(MEMORY_INDEX)}@v1")
+    assert [memory_before for position, kind, memory_before in before if (position, kind) != (5, "tool_call")] == [
+        None
+    ] * 7
+    assert MEMORY_INDEX_BEFORE_EDIT not in run.everything_printed
+
+    raw = run_goodall(["logs", "--raw", backup_path], BLOCK_END + timedelta(minutes=2))
+
+    assert raw.exit_code == 0, raw.everything_printed
+    assert raw.standard_output == MEMORY_INDEX_BEFORE_EDIT
+
+
+def test_goodall_timeline_pointers_name_the_backup_that_holds_the_memory_before_a_change(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block_with_memory(eval_account, {f"{file_key_of(MEMORY_INDEX)}@v1": MEMORY_INDEX_BEFORE_EDIT})
+
+    run = run_goodall(["timeline", "--pointers"], BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    backup_name = f"file-history/{CLAUDE_SESSION}/{file_key_of(MEMORY_INDEX)}@v1"
+    lines_naming_the_backup = []
+    for line in run.standard_output.splitlines():
+        if backup_name in line:
+            lines_naming_the_backup.append(line)
+    assert len(lines_naming_the_backup) == 1
+    assert "memory_edit" in lines_naming_the_backup[0]
+    assert "tool_call" in lines_naming_the_backup[0]
 
 
 def test_goodall_timeline_marks_each_read_write_and_edit_of_agent_memory_on_its_tool_call_and_result(

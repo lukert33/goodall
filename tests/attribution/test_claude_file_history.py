@@ -56,7 +56,7 @@ def test_choose_after_backup_takes_the_earliest_backup_of_that_file_taken_after_
 
 
 def test_a_snapshot_line_names_each_backup_it_keeps_and_passes_over_a_file_with_no_copy() -> None:
-    snapshot_line = {
+    snapshot_line: dict[str, object] = {
         "type": "file-history-snapshot",
         "snapshot": {
             "trackedFileBackups": {
@@ -79,7 +79,7 @@ def test_a_snapshot_line_names_each_backup_it_keeps_and_passes_over_a_file_with_
 
 
 def test_a_line_that_is_not_a_snapshot_names_no_backup_even_when_it_holds_one_in_the_same_shape() -> None:
-    lookalike = {
+    lookalike: dict[str, object] = {
         "type": "user",
         "snapshot": {"trackedFileBackups": {"a": {"backupFileName": f"{FILE_KEY}@v2", "version": 2}}},
     }

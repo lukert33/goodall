@@ -1,4 +1,4 @@
-# The timeline: rules version 19, schema version 8
+# The timeline: rules version 20, schema version 9
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -33,7 +33,9 @@ list is left out and the build says so. Three things follow from it:
   `KNOWN_APPLICATIONS` or `KNOWN_MODELS` and raise `TIMELINE_RULES_VERSION`.
 - **The pointer is the one exception.** It is the raw record's path, which is
   not from a list. For a Claude session it holds the project folder's name,
-  which Claude Code makes from the folder the agent ran in. For ActivityWatch
+  which Claude Code makes from the folder the agent ran in, and a file-edit
+  backup's (`memory_backups`) holds the name of the config folder the
+  session used, made the same way, and a hash of the file's path. For ActivityWatch
   it holds the Mac's hostname. For a record in the record repo it holds the
   record's id, which holds the contributor's id. The one other text is the
   commit id of a mistake an agent briefing quoted (`quoted_mistakes`), which
@@ -109,6 +111,32 @@ In `goodall timeline`'s rows the same mark shows as `memory_read`,
 `memory_write` or `memory_edit` after the tool, for example
 `ai tool_call Read memory_read claude_code_terminal`; `--json` gives it as
 each entry's `memory_access`.
+
+### Reading what the memory held
+
+The timeline never holds what a memory file said, but each access points to
+where it is, on this Mac only, for `goodall logs --raw <path>` to print
+(docs/capture/logs.md). Take the path from `goodall timeline --pointers`, or
+from `--json`:
+
+- **A read:** the `tool_result` entry's own pointer. Its line holds the file's
+  text as the agent was given it.
+- **A write or an edit:** the `tool_call` entry's own pointer. Its line holds
+  the new text: the whole file for a Write, the text replaced and its
+  replacement for an Edit.
+- **The memory just before a write or an edit:** the `tool_call` entry's
+  `memory_before`, Claude Code's backup of the file, copied into the log
+  directory with the session (rule 7). `--pointers` adds it after the line
+  as `memory before it: log_directory: claude-config/…/file-history/…`. It
+  is empty when the agent created the file, which had no earlier text, and
+  when the backup was not copied.
+
+`goodall logs --raw` prints the line or the file whole, as it was recorded.
+The backup is exact for the first change to a file after each prompt; for a
+later change in the same turn it is the file as the turn began, because
+Claude Code backs a file up once a turn. Whether memory text may leave the
+Mac in an export is the owner's question on Beads issue `goodall-7cs.2`
+("Decide where the text an agent's memory held at each access may be shown").
 
 ## What the timeline leaves out
 
@@ -367,6 +395,20 @@ entry, one row for each marked mistake it quoted, in the order it quoted them.
 `briefed_work_block_ids` (a list of work block ids) and `quoted_mistakes`
 (a list of `mistake_id` and `version`), both empty for every other entry.
 
+**`memory_backups`**: new in schema version 9. For a `tool_call` that wrote or
+edited the agent's memory (Claude family rule 7), one row pointing at Claude
+Code's backup of the memory file as it was just before, when that backup was
+copied.
+
+| column | holds |
+|---|---|
+| `id` | A number |
+| `entry_id` | The `entries` row of the tool call |
+| `raw_record_id` | The pointer to the backup in the log directory, `claude-config/<config folder, dashed>/file-history/<session id>/<file key>@v<version>`. The file key is the first 16 hex digits of the SHA-256 of the file's path, as Claude Code names it, never the path |
+
+`goodall timeline --json` gives it as each entry's `memory_before`, an object
+with `kept_in` and `path`, or null.
+
 Which work block an entry belongs to is not stored. An entry with a duration
 can lie across two work blocks, so belonging is a question of overlap:
 `goodall timeline` shows every entry any part of which is inside the work
@@ -434,7 +476,19 @@ by the same rules.
    kind is part of the event address: every entry keeps the address it had
    in version 8. What the memory held at each access is not in the
    timeline: the pointer leads to it (the `Read`'s result, the `Write`'s
-   input, or Claude Code's backup of the file edited). The shape was
+   input, or Claude Code's backup of the file edited).
+   New in version 20: a `tool_call` marked `write` or `edit`, read from the
+   log directory, also points in `memory_backups` at Claude Code's backup of
+   the memory file as it was just before. That backup is the latest one of
+   the file taken at or before the tool call, by the snapshot lines of the
+   Claude session's own transcript (a subagent's change is read against its
+   session's), or version 1, which Claude Code takes just before the first
+   change of a file in a session and no snapshot names. The rules for
+   naming and choosing a backup are shared with the document-fidelity
+   layer (`src/goodall/attribution/claude_file_history.py`). There is none
+   when the agent created the file, when the backup was not copied, and in
+   a preview timeline, which reads Claude Code's folders in place. Every
+   entry keeps the event address it had in version 19. The shape was
    checked against the names of the memory folders in the development
    account on 2026-12-09 (names only): both `projects/<folder>/memory/` and,
    in one older project, `projects/<folder>/MEMORY.md` were there.

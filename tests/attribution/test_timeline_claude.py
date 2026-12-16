@@ -4,6 +4,7 @@ The transcripts are the synthetic fixtures goodall's other rules are tested
 with, placed where goodall.capture.claude_family copies a Claude session to.
 """
 
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 
@@ -655,3 +656,126 @@ def test_a_persons_prompt_has_no_model(log_directory: Path) -> None:
     prompts = [entry for entry in gathered.entries if entry.kind == "typed_prompt"]
     assert prompts != []
     assert {entry.model for entry in prompts} == {None}
+
+
+# ---------------------------------------------------------------------------
+# Rule 7: the backup that holds the memory just before a write or an edit
+
+MEMORY_FILE = f"{MEMORY_FOLDER}/SYNTHETIC-feedback.md"
+MEMORY_FILE_KEY = hashlib.sha256(MEMORY_FILE.encode("utf-8")).hexdigest()[:16]
+CONFIG_COPY_FOLDER_NAME = "-Users-ada-.claude"
+
+
+def snapshot_naming(version: int, minute: int) -> dict[str, object]:
+    """A file-history snapshot line naming MEMORY_FILE's backup `version`, taken at `minute`."""
+    return {
+        "type": "file-history-snapshot",
+        "messageId": f"prompt-{minute}",
+        "snapshot": {
+            "trackedFileBackups": {
+                "SYNTHETIC-PATH/feedback.md": {
+                    "backupFileName": f"{MEMORY_FILE_KEY}@v{version}",
+                    "version": version,
+                    "backupTime": f"2026-11-16T09:{minute:02d}:00.000Z",
+                }
+            }
+        },
+    }
+
+
+def write_memory_backups(log_directory: Path, versions: list[int]) -> None:
+    """Write MEMORY_FILE's backups, empty, where goodall copies Claude Code's."""
+    backups = log_directory / "claude-config" / CONFIG_COPY_FOLDER_NAME / "file-history" / CLAUDE_SESSION
+    backups.mkdir(parents=True)
+    for version in versions:
+        (backups / f"{MEMORY_FILE_KEY}@v{version}").write_text("")
+
+
+def memory_before_by_line(entries: list[TimelineEntry]) -> dict[tuple[int | None, str], str | None]:
+    """Each entry's backup pointer, as the backup's file name, by its (line, kind)."""
+    found: dict[tuple[int | None, str], str | None] = {}
+    for entry in entries:
+        name = None
+        if entry.memory_before is not None:
+            assert entry.memory_before.kept_in == "log_directory"
+            name = entry.memory_before.path.name
+        found[(entry.position, entry.kind)] = name
+    return found
+
+
+def test_a_change_to_memory_points_at_the_latest_backup_taken_at_or_before_it(log_directory: Path) -> None:
+    edit_input = {"file_path": MEMORY_FILE, "old_string": "SYNTHETIC", "new_string": "SYNTHETIC two"}
+    write_transcript(
+        log_directory,
+        [
+            tool_call_line("toolu_1", 1, "Edit", edit_input),
+            tool_result_line("u-1", 1, "toolu_1"),
+            snapshot_naming(2, 5),
+            tool_call_line("toolu_2", 6, "Write", {"file_path": MEMORY_FILE, "content": "SYNTHETIC"}),
+            tool_result_line("u-2", 6, "toolu_2"),
+            tool_call_line("toolu_3", 7, "Read", {"file_path": MEMORY_FILE}),
+            tool_result_line("u-3", 7, "toolu_3"),
+        ],
+    )
+    write_memory_backups(log_directory, [1, 2])
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    assert gathered.problems == []
+    assert memory_before_by_line(gathered.entries) == {
+        (1, "tool_call"): f"{MEMORY_FILE_KEY}@v1",
+        (2, "tool_result"): None,
+        (4, "tool_call"): f"{MEMORY_FILE_KEY}@v2",
+        (5, "tool_result"): None,
+        (6, "tool_call"): None,
+        (7, "tool_result"): None,
+    }
+
+
+def test_a_change_whose_backup_was_not_copied_or_never_existed_points_at_none(log_directory: Path) -> None:
+    # A snapshot names version 2, but only version 1 was copied; the first
+    # change has no version 1 either, as when the agent created the file.
+    write_transcript(
+        log_directory,
+        [
+            tool_call_line("toolu_1", 1, "Write", {"file_path": MEMORY_FILE, "content": "SYNTHETIC"}),
+            snapshot_naming(2, 5),
+            tool_call_line("toolu_2", 6, "Write", {"file_path": MEMORY_FILE, "content": "SYNTHETIC"}),
+        ],
+    )
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    assert memory_before_by_line(gathered.entries) == {(1, "tool_call"): None, (3, "tool_call"): None}
+
+
+def test_a_subagents_change_to_memory_is_read_against_its_claude_sessions_snapshots(log_directory: Path) -> None:
+    write_transcript(log_directory, [snapshot_naming(2, 5)])
+    subagent = (
+        log_directory / "transcripts" / PROJECT_FOLDER_NAME / CLAUDE_SESSION / "subagents" / "agent-example.jsonl"
+    )
+    subagent.parent.mkdir(parents=True)
+    subagent.write_text(
+        json.dumps(tool_call_line("toolu_1", 6, "Write", {"file_path": MEMORY_FILE, "content": "SYNTHETIC"})) + "\n"
+    )
+    write_memory_backups(log_directory, [1, 2])
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    subagent_entries = [entry for entry in gathered.entries if entry.in_subagent]
+    assert memory_before_by_line(subagent_entries) == {(1, "tool_call"): f"{MEMORY_FILE_KEY}@v2"}
+
+
+def test_a_projects_folder_read_in_place_points_no_change_at_a_backup(tmp_path: Path) -> None:
+    projects_folder = tmp_path / "projects"
+    transcript = projects_folder / PROJECT_FOLDER_NAME / f"{CLAUDE_SESSION}.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text(
+        json.dumps(tool_call_line("toolu_1", 1, "Write", {"file_path": MEMORY_FILE, "content": "SYNTHETIC"})) + "\n"
+    )
+    (tmp_path / "file-history" / CLAUDE_SESSION).mkdir(parents=True)
+    (tmp_path / "file-history" / CLAUDE_SESSION / f"{MEMORY_FILE_KEY}@v1").write_text("")
+
+    gathered = timeline_claude.entries_from_projects_folder(projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath("."))
+
+    assert [entry.memory_before for entry in gathered.entries] == [None]
