@@ -115,10 +115,12 @@ What is left in place, and said so with a next step, because goodall
 cannot tell which part of it is this work block's without cutting a raw
 record: copies of Claude Code's prompt history and of project memory that
 goodall made before 2026-12-04, when it stopped copying what several agent
-sessions share (ADR 0034), and ActivityWatch's copies made in dedicated
-account mode, each of which covers the stretch between two copies whatever
-work blocks fell in it. A copy made in mixed account mode is of one work
-block's time and nothing else (ADR 0021, amended 2026-12-12), so this work
+sessions share (ADR 0034), and ActivityWatch's copies an older goodall made
+in dedicated account mode before 2026-12-15, each of which covers the
+stretch between two copies whatever work blocks fell in it; only those
+taken after this work block began are named. Every copy since is of one
+work block's time and nothing else, in either account mode (goodall-g2g;
+ADR 0016 amended 2026-12-15, ADR 0021 amended 2026-12-12), so this work
 block's own copy, and its note, are deleted with it
 (goodall.capture.activitywatch_copies.work_block_copy_places).
 Every other run of a judgmental analysis layer, one about no one work
@@ -160,7 +162,7 @@ import shutil
 import sqlite3
 import stat
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from goodall.capture import (
@@ -818,7 +820,7 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
         earlier_copies = []
     if earlier_copies:
         left.append(earlier_shared_copies_left_failure(len(earlier_copies)))
-    if whole_account_activitywatch_copies_exist(log_directory):
+    if whole_account_activitywatch_copies_may_hold(log_directory, plan.work_block.record.started_at):
         left.append(activitywatch_left_failure())
     if plan.judgmental_runs_left:
         left.append(judgmental_runs_left_failure(plan.judgmental_runs_left))
@@ -876,13 +878,18 @@ def earlier_shared_copies_left_failure(copy_count: int) -> Failure:
     )
 
 
-def whole_account_activitywatch_copies_exist(log_directory: Path) -> bool:
-    """True when `activitywatch/` holds a copy that is not of one work block, or cannot be listed.
+def whole_account_activitywatch_copies_may_hold(log_directory: Path, started_at: datetime) -> bool:
+    """True when `activitywatch/` may hold a copy, not of one work block, with time from on or after `started_at`.
 
-    Those are the copies made in dedicated account mode, which cover the
-    stretch between two copies. A copy of one work block is either this
-    work block's, and deleted, or another's, and holds none of this one's
-    time.
+    Those are the copies an older goodall made in dedicated account mode,
+    before 2026-12-15 (goodall-g2g), each covering the stretch since the
+    copy before. A copy of one work block is either this work block's, and
+    deleted, or another's, and holds none of this one's time. A
+    whole-account copy runs up to the moment it was taken, which is its
+    folder's name (goodall.capture.verbatim_copies.format_moment), so one
+    taken before the work block began holds none of it. A folder whose
+    name is not such a moment, or a folder that cannot be listed, counts as
+    one that may, so the person is told.
     """
     copies_folder = log_directory / ACTIVITYWATCH_COPIES_FOLDER_NAME
     if status_or_none(copies_folder) is None:
@@ -890,7 +897,13 @@ def whole_account_activitywatch_copies_exist(log_directory: Path) -> bool:
     work_block_copy_names = activitywatch_copies.work_block_copy_names(log_directory)
     try:
         for entry in copies_folder.iterdir():
-            if entry.name not in work_block_copy_names:
+            if entry.name in work_block_copy_names:
+                continue
+            try:
+                copied_at = datetime.strptime(entry.name, "%Y%m%dT%H%M%S.%fZ").replace(tzinfo=UTC)
+            except ValueError:
+                return True
+            if copied_at >= started_at:
                 return True
     except OSError:
         return True
@@ -903,8 +916,9 @@ def activitywatch_left_failure() -> Failure:
         kind="activitywatch_copies_left",
         what_happened="ActivityWatch's copies in activitywatch/ in the log directory are left in place.",
         why=(
-            "Each copy holds everything ActivityWatch recorded between two copies, whatever work blocks fell in it, "
-            "so goodall cannot take out this work block's part without cutting a raw record, and it does not guess."
+            "Some of these copies were taken by an older goodall and hold everything ActivityWatch recorded between "
+            "two copies, whatever work blocks fell in it, so goodall cannot take out this work block's part without "
+            "cutting a raw record, and it does not guess."
         ),
         what_to_do_next=(
             "If you need that time gone, delete the folders under activitywatch/ whose dates cover this work block "

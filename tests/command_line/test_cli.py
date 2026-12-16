@@ -38,6 +38,7 @@ PLANNED_COMMANDS = [
     "keep-recording",
     "settings",
     "annotate",
+    "update",
     "activitywatch add",
     "activitywatch remove",
     "mistake mark",
@@ -167,6 +168,7 @@ def test_group_without_subcommand_is_usage_error() -> None:
 
 # Commands that do something real, so they no longer report "not built yet".
 BUILT_COMMANDS = [
+    "update",
     "onboard",
     "logs",
     "status",

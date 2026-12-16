@@ -44,14 +44,16 @@ go into technical detail when it matters.
 
 Two rules hold for everything goodall shows or sends a person:
 
-- **Every user-facing claim about the tool is exactly true today.** Say what goodall does now, no
+- **Every user-facing claim about the tool is true today.** Say what goodall does now, no
   more. A promise a careful person can catch out costs more trust than a
-  modest one. If we feel that making a claim would be important in the 
+  modest promise. If we feel that making a claim would be important in the 
   context of a given surface, then suggest a feature request so that we can
-  make it true.
+  make it true. That said, do not over-specify every relevant fact in user-facing copy.
+  It's usually sufficient to explain what is happening to the data or surface under
+  discussion, rather than elaborating all its secondary implications, creating
+  a wall of text that ends up being less informative overall.
 - **Say what goodall records, not what agents will do.** Goodall is not
-  concerned with explaining how agents work to people, and expects that
-  agents will work in unpredictable ways. For agent activity, we record it
+  concerned with explaining how agents work to people For agent activity, we record it
   faithfully but do not try to preempt it. When a sentence about what an
   agent can or cannot do is wrong, delete it; do not reword it.
 

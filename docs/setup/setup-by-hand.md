@@ -623,15 +623,15 @@ no new file in the record repo's `notes/` folder.
       cd ~/evals/domain-test-logs.noindex
       ls -l activitywatch/*/ activitywatch/*/events/
       for f in activitywatch/*/events/*.json; do jq length "$f"; done
-      jq '.buckets[] | {start_at, end_at}' activitywatch-sync/copies/*.json
+      jq '{started_at, ended_at, asked: [.buckets[] | {start_at, end_at}]}' activitywatch-sync/work-block-copies/*.json
       ```
 
       Expect one folder for each stop, holding `info.json`, `buckets.json`
       and one events file for each bucket; every file `-rw-------`; a count
-      of events above zero for each; and, in the first copy, `start_at` and
-      `end_at` both `null`, because a bucket's first copy holds everything.
-      Each later copy's `start_at` is ten minutes before the previous
-      copy's moment.
+      of events above zero for each; and one note for each work block, in
+      which every bucket's `start_at` and `end_at` are the work block's own
+      `started_at` and `ended_at`, because a copy holds only what
+      ActivityWatch recorded inside its work block.
 - [ ] See for yourself what ActivityWatch recorded of your browsing. This
       prints, for each window that had a page address, the time (in UTC), how many
       seconds it was in front, the app, the window title and the address.

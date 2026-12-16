@@ -130,6 +130,9 @@ function startingHistory(found) {
     include_unplaced: false,
     // The agent apps the person left out whole, by name. An app not named here goes.
     agent_apps_left_out: {},
+    // True when the person unticked "Include ActivityWatch". Their own activity from ActivityWatch is not an
+    // agent app and is not a step: it has its own box and its own answer (goodall-cw4m.2).
+    activity_left_out: false,
     // Which applications the step list hides. It changes what is listed, never what is exported.
     hidden_applications: {},
     // The highlights, in the order the person made them (their number is their place in this list). Each is a
@@ -319,6 +322,82 @@ function historyInventory(found, history) {
   return { applications: applications, folders: folders, unplaced: unplaced };
 }
 
+// The person's own activity from ActivityWatch inside their work blocks, for the days chosen, or null when
+// goodall holds none there. `found.activity` is what goodall.surfaces.history_share.activity_for_page wrote:
+// each day's seconds by application and away from the keyboard, as `goodall export metadata --activity` holds
+// them, so the page and the export give one set of figures. This adds those day totals for the days chosen and
+// nothing more; it never adds up time itself. Every part of the page that mentions ActivityWatch asks this
+// first and says nothing when it is null (the owner's rule, 2026-12-15). `others_seconds` is the time in
+// applications goodall has no name for in the export (`other_application`): they are never named here.
+function historyActivity(found, history) {
+  var activity = found && found.activity;
+  if (!activity) {
+    return null;
+  }
+  var byApplication = {};
+  var seconds = 0;
+  var away = 0;
+  var others = 0;
+  var named = [];
+  for (var dayIndex = 0; dayIndex < activity.days.length; dayIndex++) {
+    var day = activity.days[dayIndex];
+    if (!dayIsInRange(history, day.day)) {
+      continue;
+    }
+    away += day.away_seconds;
+    var names = Object.keys(day.applications);
+    for (var nameIndex = 0; nameIndex < names.length; nameIndex++) {
+      var name = names[nameIndex];
+      seconds += day.applications[name];
+      if (name === "other_application") {
+        others += day.applications[name];
+        continue;
+      }
+      byApplication[name] = (byApplication[name] || 0) + day.applications[name];
+    }
+  }
+  if (seconds === 0 && away === 0) {
+    return null;
+  }
+  var listed = Object.keys(byApplication);
+  for (var listedIndex = 0; listedIndex < listed.length; listedIndex++) {
+    named.push({ name: listed[listedIndex], seconds: byApplication[listed[listedIndex]] });
+  }
+  named.sort(function (first, second) {
+    return second.seconds - first.seconds || (first.name < second.name ? -1 : 1);
+  });
+  return { left_out: !!history.activity_left_out, at_the_keyboard_seconds: seconds, away_seconds: away, applications: named, others_seconds: others };
+}
+
+// The activity that goes in the export as the answers stand: null when there is none in the days or it is left out.
+function historyActivityThatGoes(found, history) {
+  var activity = historyActivity(found, history);
+  return activity === null || activity.left_out ? null : activity;
+}
+
+// "5 h 10 min", "2 h", "40 min", or "under 1 min", rounded to the minute.
+function durationForPeople(seconds) {
+  var minutes = Math.round(seconds / 60);
+  if (minutes === 0) {
+    return "under 1 min";
+  }
+  var hours = Math.floor(minutes / 60);
+  var rest = minutes % 60;
+  if (hours === 0) {
+    return rest + " min";
+  }
+  return hours + " h" + (rest === 0 ? "" : " " + rest + " min");
+}
+
+// How many applications the activity was in, without naming an application goodall has no name for.
+function activityApplicationsWords(activity) {
+  var named = activity.applications.length;
+  if (named === 0) {
+    return "other applications";
+  }
+  return named + (named === 1 ? " application" : " applications") + (activity.others_seconds > 0 ? " and others" : "");
+}
+
 // The days of the range that have steps, each with the steps that go in
 // the export as the answers stand, in time order.
 function historyDaysInRange(found, history) {
@@ -407,6 +486,12 @@ function historyFormatTable(found, history) {
     { words: "Times, kinds of step, tools and agent apps, for everything in the days you chose.", from: 1 },
     { words: "What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.", from: 1 }
   ];
+  if (historyActivityThatGoes(found, history) !== null) {
+    rows.push({
+      words: "Your own activity from ActivityWatch during your work blocks: which application was in front, and when you were away.",
+      from: 1
+    });
+  }
   if (counted !== "") {
     formats.push({
       level: "notes_and_mistakes",
@@ -466,6 +551,12 @@ function historyReviewLists(found, history) {
     lists.goes.push("The " + counted + " you recorded on the days selected, redacted to protect privacy");
   } else {
     lists.stays.push("Notes and mistakes you marked during work blocks");
+  }
+  var activity = historyActivityThatGoes(found, history);
+  if (activity !== null) {
+    lists.goes.push("Your own activity from ActivityWatch during your work blocks: " + durationForPeople(activity.at_the_keyboard_seconds) +
+      " in " + activityApplicationsWords(activity));
+    lists.stays.push("Window titles and web addresses from ActivityWatch");
   }
   lists.stays.push("File names, folder paths and project names", "Rich transcripts of any steps");
   return lists;
@@ -902,9 +993,30 @@ function historyOverview(found, history) {
         bands.push({ from: (from - start) / span, to: (to - start) / span, number: highlights[highlightIndex].number });
       }
     }
-    rows.push({ day: day.day, ticks: ticks, windows: bands });
+    rows.push({ day: day.day, ticks: ticks, windows: bands, activity: activityLane(found, history, day.day, start, span) });
   }
-  return { start: start, end: end, rows: rows };
+  return { start: start, end: end, rows: rows, has_activity: historyActivityThatGoes(found, history) !== null && !history.hidden_applications.ActivityWatch };
+}
+
+// The activity lane of one day's row: where, from 0 to 1 across the row, the person was at the keyboard or
+// away, clipped to the hours the row shows. Empty when the activity is left out, hidden or none that day.
+function activityLane(found, history, day, start, span) {
+  var lane = [];
+  if (historyActivityThatGoes(found, history) === null || history.hidden_applications.ActivityWatch) {
+    return lane;
+  }
+  var spans = found.activity.spans;
+  for (var index = 0; index < spans.length; index++) {
+    if (spans[index].day !== day) {
+      continue;
+    }
+    var from = Math.max(spans[index].from, start);
+    var to = Math.min(spans[index].to, start + span);
+    if (to > from) {
+      lane.push({ from: (from - start) / span, to: (to - start) / span, away: spans[index].kind === "away_from_keyboard" });
+    }
+  }
+  return lane;
 }
 
 // What a step was, in a person's words. Who did it comes from the kind
@@ -1184,6 +1296,13 @@ function historyAnswersFileText(found, history, oneTimeCode) {
     leftOut[leftIndex] = tomlString(leftOut[leftIndex]);
   }
   lines.push("agent_apps_left_out = [" + leftOut.join(", ") + "]");
+  // Said only when goodall holds activity in the days chosen: with none, the page never mentioned it.
+  var activity = historyActivity(found, history);
+  if (activity !== null) {
+    lines.push("");
+    lines.push("[activity]");
+    lines.push("include = " + (activity.left_out ? "false" : "true"));
+  }
   lines.push("");
   lines.push("[incident]");
   lines.push("statement = " + tomlString(history.statement.trim()));

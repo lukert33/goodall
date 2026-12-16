@@ -102,7 +102,7 @@ from goodall.core import exit_codes
 from goodall.core.eval_config import (
     EVAL_CONFIG_FILE_NAME,
     EvalConfig,
-    activitywatch_is_kept_to_work_blocks,
+    activitywatch_is_the_persons_own,
     check_eval_config_table,
     read_eval_config,
 )
@@ -142,8 +142,10 @@ class ActivityWatchReport:
     `outcome` is one of "applied", "nothing_to_change", "stopped" (a change
     failed part way) and "rejected" (nothing was changed, and the failures
     say why). `changes` holds each change in the order it was planned, as
-    `PlannedChange.as_json` gives it. `kept_to_work_blocks` is True in a
-    mixed account, and only chooses the words a person reads at the end.
+    `PlannedChange.as_json` gives it. `activitywatch_is_the_persons_own` is
+    True in a mixed account, where the ActivityWatch is the person's own; it
+    only chooses the words a person reads at the end, and `as_json` leaves
+    it out.
     """
 
     action: str
@@ -153,7 +155,7 @@ class ActivityWatchReport:
     work_blocks_filled_in: int = 0
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
-    kept_to_work_blocks: bool = False
+    activitywatch_is_the_persons_own: bool = False
 
     def as_json(self) -> dict[str, object]:
         warnings = []
@@ -179,7 +181,7 @@ def run_activitywatch_add(terminal: Terminal, runner: Runner, clock: Clock, as_j
     if settings is None:
         return finish(terminal, report, as_json)
     local_settings, eval_config = settings
-    if activitywatch_is_kept_to_work_blocks(local_settings):
+    if activitywatch_is_the_persons_own(local_settings):
         return add_in_mixed_account(terminal, runner, clock, as_json, report, local_settings, eval_config)
 
     planning = new_planning(local_settings, runner, clock())
@@ -222,7 +224,7 @@ def add_in_mixed_account(
 
     The four steps the module docstring lists for a mixed account.
     """
-    report.kept_to_work_blocks = True
+    report.activitywatch_is_the_persons_own = True
     now = clock()
 
     # 1. The account's ActivityWatch, as it is. Nothing is changed until it has answered as this account's.
@@ -339,10 +341,10 @@ def run_activitywatch_remove(terminal: Terminal, runner: Runner, clock: Clock, a
         return finish(terminal, report, as_json)
     local_settings, eval_config = settings
 
-    report.kept_to_work_blocks = activitywatch_is_kept_to_work_blocks(local_settings)
+    report.activitywatch_is_the_persons_own = activitywatch_is_the_persons_own(local_settings)
     agent_file = system_places.activitywatch_agent_file()
     # In a mixed account the ActivityWatch is the person's own: goodall started none, and quits none.
-    if not report.kept_to_work_blocks and (eval_config.activitywatch or agent_file.exists()):
+    if not report.activitywatch_is_the_persons_own and (eval_config.activitywatch or agent_file.exists()):
         stopped = stop_activitywatch(terminal, runner, report, as_json)
         if not stopped:
             return finish(terminal, report, as_json)
@@ -661,19 +663,19 @@ def show_report(terminal: Terminal, report: ActivityWatchReport) -> None:
     if report.failures:
         terminal.show_failures(report.failures)
     if report.outcome == "nothing_to_change":
-        if report.action == "add" and report.kept_to_work_blocks:
+        if report.action == "add" and report.activitywatch_is_the_persons_own:
             terminal.show_paragraph(
                 "Nothing to change: this eval already includes ActivityWatch, and every earlier work block has its "
                 "copy."
             )
         elif report.action == "add":
             terminal.show_paragraph("Nothing to change: this eval already includes ActivityWatch and it is set up.")
-        elif report.kept_to_work_blocks:
+        elif report.activitywatch_is_the_persons_own:
             terminal.show_paragraph("Nothing to change: this eval does not include ActivityWatch.")
         else:
             terminal.show_paragraph("Nothing to change: this eval does not include ActivityWatch and none runs.")
     elif report.outcome == "applied":
-        if report.action == "add" and report.kept_to_work_blocks:
+        if report.action == "add" and report.activitywatch_is_the_persons_own:
             if report.work_blocks_filled_in > 0:
                 filled_in = (
                     f"Filled in {describe_work_blocks(report.work_blocks_filled_in)} from this account's ActivityWatch."
@@ -691,7 +693,7 @@ def show_report(terminal: Terminal, report: ActivityWatchReport) -> None:
                 "Done. Next: run goodall doctor, which checks the whole setup. Grant ActivityWatch's window watcher "
                 "the macOS permissions it asks for, if you have not."
             )
-        elif report.kept_to_work_blocks:
+        elif report.activitywatch_is_the_persons_own:
             terminal.show_paragraph(
                 "Done. Goodall keeps the copies it made for your work blocks and copies no more. Your ActivityWatch "
                 "is left as it was. Run goodall activitywatch add to include it again."

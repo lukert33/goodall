@@ -665,6 +665,43 @@ def test_a_work_blocks_own_activitywatch_copy_is_deleted_with_it_and_another_wor
     assert (notes_folder / f"{other_work_block_id}.json").exists()
 
 
+def test_an_older_whole_account_activitywatch_copy_from_before_the_work_block_is_not_named_as_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # goodall-g2g: a dedicated account copies by work block now. A whole-account copy an older goodall took
+    # before this work block began holds none of its time, so it is not said to be left in place.
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    own_copy = write_activitywatch_work_block_copy(eval_account, work_block_id, "20261116T103000.000000Z")
+    older_copy = eval_account.log_directory / "activitywatch" / "20261115T180000.000000Z"
+    older_copy.mkdir(parents=True)
+    (older_copy / "buckets.json").write_text("{}\n")
+    older_note = eval_account.log_directory / "activitywatch-sync" / "copies" / "20261115T180000.000000Z.json"
+    older_note.parent.mkdir(parents=True)
+    older_note.write_text(
+        json.dumps(
+            {
+                "schema_version": 2,
+                "copied_at": "2026-11-15T18:00:00Z",
+                "device_id": "11111111-2222-4333-8444-555555555555",
+                "folder": "activitywatch/20261115T180000.000000Z",
+                "overlap_seconds": 600,
+                "buckets": [],
+            }
+        )
+    )
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    document = json.loads(delete.standard_output)
+    assert "activitywatch_copies_left" not in [left["kind"] for left in document["left_in_place"]]
+    assert not own_copy.exists()
+    assert older_copy.exists()
+
+
 def test_a_copy_note_that_names_a_folder_outside_the_activitywatch_copies_deletes_only_the_note(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

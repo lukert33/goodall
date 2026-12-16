@@ -321,12 +321,14 @@ def test_goodall_stop_copies_what_activitywatch_answered_byte_for_byte_into_the_
     assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
     copy_folder = only_copy(eval_account)
     assert copy_folder.name == "20261116T103000.000000Z"
-    # A bucket's first copy holds all of it, events from before the work block included.
+    # Each bucket's events inside the work block, as the server answered them.
     assert files_and_bytes(copy_folder) == {
         "info.json": server.info_bytes(),
         "buckets.json": server.buckets_bytes(),
-        events_file_name(WINDOW_BUCKET_ID): as_served_json(server.events_in_range(WINDOW_BUCKET_ID, None, None)),
-        events_file_name(AFK_BUCKET_ID): as_served_json(server.events_in_range(AFK_BUCKET_ID, None, None)),
+        events_file_name(WINDOW_BUCKET_ID): as_served_json(
+            server.events_in_range(WINDOW_BUCKET_ID, BLOCK_START, BLOCK_END)
+        ),
+        events_file_name(AFK_BUCKET_ID): as_served_json(server.events_in_range(AFK_BUCKET_ID, BLOCK_START, BLOCK_END)),
     }
     assert "ActivityWatch copied, 2 buckets" in stop.everything_printed
     assert stop.standard_error == ""
@@ -346,11 +348,12 @@ def test_nothing_is_asked_while_the_work_block_runs_and_requests_use_the_shapes_
     assert server.requests == []
     run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
 
+    asked_range = "?start=2026-11-16T09:30:00Z&end=2026-11-16T10:30:00Z"
     assert server.requests == [
         "/api/0/info",
         "/api/0/buckets/",
-        f"/api/0/buckets/{WINDOW_BUCKET_ID}/events",
-        f"/api/0/buckets/{AFK_BUCKET_ID}/events",
+        f"/api/0/buckets/{WINDOW_BUCKET_ID}/events{asked_range}",
+        f"/api/0/buckets/{AFK_BUCKET_ID}/events{asked_range}",
     ]
 
 
@@ -396,7 +399,7 @@ def test_an_eval_without_activitywatch_asks_nothing_and_makes_no_folder(
     assert "ActivityWatch" not in stop.everything_printed
 
 
-def test_the_second_copy_starts_where_the_first_ended_less_a_small_overlap_with_times_ending_in_z(
+def test_the_next_work_blocks_copy_asks_for_its_own_time_alone_and_nothing_between_the_two(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     eval_account = make_eval_account(tmp_path)
@@ -405,44 +408,30 @@ def test_the_second_copy_starts_where_the_first_ended_less_a_small_overlap_with_
     run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
     second_start = BLOCK_END + timedelta(hours=2)
     second_end = second_start + timedelta(minutes=45)
-    server.events[WINDOW_BUCKET_ID].append(window_event(3, second_start + timedelta(minutes=5), 120.0))
+    # Recorded between the two work blocks, and inside the second.
+    server.events[WINDOW_BUCKET_ID].append(window_event(3, BLOCK_END + timedelta(minutes=20), 120.0))
+    server.events[WINDOW_BUCKET_ID].append(window_event(4, second_start + timedelta(minutes=5), 120.0))
+    editor_bucket_id = f"aw-watcher-vscode_{SYNTHETIC_HOSTNAME}"
+    server.add_bucket(editor_bucket_id, "app.editor.activity", [])
 
     run_goodall(eval_account, monkeypatch, ["start"], second_start, server)
     server.requests.clear()
     stop = run_goodall(eval_account, monkeypatch, ["stop"], second_end, server)
 
     assert stop.exit_code == 0, stop.standard_error
-    # The first copy ended at 10:30:00; ten minutes before it is 10:20:00.
-    asked_range = "?start=2026-11-16T10:20:00Z&end=2026-11-16T13:15:00Z"
+    # A bucket new since the first copy is asked for the same range as the others.
+    asked_range = "?start=2026-11-16T12:30:00Z&end=2026-11-16T13:15:00Z"
     assert server.requests == [
         "/api/0/info",
         "/api/0/buckets/",
         f"/api/0/buckets/{WINDOW_BUCKET_ID}/events{asked_range}",
         f"/api/0/buckets/{AFK_BUCKET_ID}/events{asked_range}",
+        f"/api/0/buckets/{editor_bucket_id}/events{asked_range}",
     ]
     first_copy, second_copy = sorted(eval_account.copies_folder.iterdir())
-    second_window_events = json.loads((second_copy / events_file_name(WINDOW_BUCKET_ID)).read_bytes())
-    assert [copied_event["id"] for copied_event in second_window_events] == [3]
+    assert [times[0] for times in event_times(second_copy / events_file_name(WINDOW_BUCKET_ID))] == [4]
     # The first copy is left as it was.
-    assert len(json.loads((first_copy / events_file_name(WINDOW_BUCKET_ID)).read_bytes())) == 2
-
-
-def test_a_bucket_that_appears_later_is_copied_whole_the_first_time(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    eval_account = make_eval_account(tmp_path)
-    server = working_server()
-    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
-    run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
-    editor_bucket_id = f"aw-watcher-vscode_{SYNTHETIC_HOSTNAME}"
-    server.add_bucket(editor_bucket_id, "app.editor.activity", [])
-    server.requests.clear()
-
-    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server)
-    run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END + timedelta(hours=2), server)
-
-    assert server.requests[-1] == f"/api/0/buckets/{editor_bucket_id}/events"
-    assert "?start=" in server.requests[-2]
+    assert [times[0] for times in event_times(first_copy / events_file_name(WINDOW_BUCKET_ID))] == [2]
 
 
 def test_a_bucket_id_with_characters_unsafe_in_an_address_or_a_file_name_is_quoted_in_both(
@@ -458,7 +447,7 @@ def test_a_bucket_id_with_characters_unsafe_in_an_address_or_a_file_name_is_quot
 
     assert stop.exit_code == 0, stop.standard_error
     quoted = "aw-watcher-window_..%2FAda%27s%20Mac%20%5B2%5D%3Fx%3D1%26y%23z"
-    assert server.requests[-1] == f"/api/0/buckets/{quoted}/events"
+    assert server.requests[-1].startswith(f"/api/0/buckets/{quoted}/events?start=")
     assert sorted(path.name for path in (only_copy(eval_account) / "events").iterdir()) == [f"{quoted}.json"]
 
 
@@ -568,10 +557,12 @@ def event_times(events_file: Path) -> list[tuple[int, datetime, datetime]]:
     return sorted(found, key=lambda times: times[1])
 
 
-def test_in_mixed_account_mode_goodall_stop_copies_only_what_activitywatch_recorded_inside_the_work_block(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("account_mode", [None, "mixed"])
+def test_goodall_stop_copies_only_what_activitywatch_recorded_inside_the_work_block_in_either_account_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, account_mode: str | None
 ) -> None:
-    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    # goodall-g2g: nothing from outside a work block enters the eval's records, in a dedicated account too.
+    eval_account = make_eval_account(tmp_path, account_mode=account_mode)
     server = mixed_account_server()
 
     start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
@@ -837,7 +828,7 @@ def test_a_copy_that_fails_at_stop_is_a_warning_and_the_next_status_takes_it(
     assert server.requests == []
 
 
-def test_a_copy_that_fails_part_way_leaves_nothing_in_activitywatch_and_the_retry_copies_everything(
+def test_a_copy_that_fails_part_way_leaves_nothing_in_activitywatch_and_the_retry_copies_the_work_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     eval_account = make_eval_account(tmp_path)
@@ -856,10 +847,11 @@ def test_a_copy_that_fails_part_way_leaves_nothing_in_activitywatch_and_the_retr
     start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server)
 
     assert "Copied ActivityWatch's data" in start.everything_printed
-    # Nothing was copied before, so both buckets are asked for whole.
+    # The retry asks for the ended work block's time, not up to the moment it runs.
+    asked_range = "?start=2026-11-16T09:30:00Z&end=2026-11-16T10:30:00Z"
     assert server.requests[-2:] == [
-        f"/api/0/buckets/{WINDOW_BUCKET_ID}/events",
-        f"/api/0/buckets/{AFK_BUCKET_ID}/events",
+        f"/api/0/buckets/{WINDOW_BUCKET_ID}/events{asked_range}",
+        f"/api/0/buckets/{AFK_BUCKET_ID}/events{asked_range}",
     ]
     assert sorted(path.name for path in (only_copy(eval_account) / "events").iterdir()) == [
         f"{AFK_BUCKET_ID}.json",
@@ -898,7 +890,7 @@ def test_goodall_stop_for_a_work_block_nobody_stopped_takes_one_copy(
     assert server.requests.count("/api/0/info") == 1
 
 
-def test_goodall_stop_with_an_earlier_copy_still_wanted_takes_one_copy_after_the_work_block_has_ended(
+def test_goodall_stop_with_an_earlier_copy_still_wanted_copies_both_work_blocks_after_this_one_has_ended(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     eval_account = make_eval_account(tmp_path)
@@ -918,8 +910,12 @@ def test_goodall_stop_with_an_earlier_copy_still_wanted_takes_one_copy_after_the
     assert stop.exit_code == 0, stop.standard_error
     assert "WARN" not in stop.everything_printed
     assert "ActivityWatch copied, 2 buckets" in stop.everything_printed
-    assert only_copy(eval_account).name == "20261116T123000.000000Z"
-    assert server.requests.count("/api/0/info") == 1
+    # One copy for each work block, each named after a moment once this one had ended.
+    assert sorted(path.name for path in eval_account.copies_folder.iterdir()) == [
+        "20261116T123000.000000Z",
+        "20261116T123000.000001Z",
+    ]
+    assert server.requests.count("/api/0/info") == 2
 
 
 def test_status_as_json_carries_a_failed_copy_as_a_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1300,56 +1296,25 @@ NOW = datetime(2026, 11, 16, 10, 30, 0, 250000, tzinfo=UTC)
 
 
 def take_copy(
-    log_directory: Path, server: SimulatedActivityWatch, now: datetime = NOW
-) -> activitywatch_copies.CopyResult:
-    """Ask for a copy and take it, as goodall does when a work block has ended."""
+    log_directory: Path,
+    server: SimulatedActivityWatch | None,
+    now: datetime = NOW,
+    work_block_id: str = "20261116T093000Z-ada-lovelace-7f3a9c2e",
+    runner: FakeRunner | None = None,
+) -> activitywatch_copies.WorkBlockCopies:
+    """Ask for a copy of one work block and take it, as goodall does when that work block has ended."""
+    if runner is None:
+        runner = make_runner(server)
     activitywatch_copies.note_copy_wanted(log_directory, now)
-    return activitywatch_copies.copy_if_wanted(
-        make_runner(server), log_directory, PORT, DEVICE_ID, log_directory / "local-settings.toml", now
+    return activitywatch_copies.copy_work_blocks(
+        runner,
+        log_directory,
+        PORT,
+        DEVICE_ID,
+        log_directory / "local-settings.toml",
+        now,
+        [activitywatch_copies.WorkBlockTime(work_block_id, BLOCK_START, BLOCK_END)],
     )
-
-
-def test_with_no_copy_wanted_nothing_is_asked_and_no_folder_is_made(log_directory: Path) -> None:
-    result = activitywatch_copies.copy_if_wanted(
-        make_runner(None), log_directory, PORT, DEVICE_ID, log_directory / "local-settings.toml", NOW
-    )
-
-    assert (result.copied, result.problem) == (False, None)
-    assert list(log_directory.iterdir()) == []
-
-
-def test_a_copy_leaves_a_note_of_what_was_asked_outside_the_activitywatch_folder(log_directory: Path) -> None:
-    server = working_server()
-    take_copy(log_directory, server)
-    later = NOW + timedelta(hours=2)
-
-    result = take_copy(log_directory, server, later)
-
-    assert (result.copied, result.bucket_count, result.problem) == (True, 2, None)
-    notes_folder = log_directory / "activitywatch-sync" / "copies"
-    first_note, second_note = sorted(notes_folder.iterdir())
-    assert json.loads(first_note.read_text()) == {
-        "schema_version": 2,
-        "copied_at": "2026-11-16T10:30:00Z",
-        "device_id": DEVICE_ID,
-        "folder": "activitywatch/20261116T103000.250000Z",
-        "overlap_seconds": 600,
-        "buckets": [
-            {"id": WINDOW_BUCKET_ID, "file": events_file_name(WINDOW_BUCKET_ID), "start_at": None, "end_at": None},
-            {"id": AFK_BUCKET_ID, "file": events_file_name(AFK_BUCKET_ID), "start_at": None, "end_at": None},
-        ],
-    }
-    assert json.loads(second_note.read_text())["buckets"][0] == {
-        "id": WINDOW_BUCKET_ID,
-        "file": events_file_name(WINDOW_BUCKET_ID),
-        "start_at": "2026-11-16T10:20:00Z",
-        "end_at": "2026-11-16T12:30:00Z",
-    }
-    # Goodall's own notes are kept out of the raw copies.
-    assert sorted(path.name for path in (log_directory / "activitywatch").rglob("*") if path.is_file()) == sorted(
-        ["info.json", "buckets.json", f"{WINDOW_BUCKET_ID}.json", f"{AFK_BUCKET_ID}.json"] * 2
-    )
-    assert not activitywatch_copies.copy_is_wanted(log_directory)
 
 
 def test_the_note_that_a_copy_is_wanted_says_when_in_a_key_ending_in_at(log_directory: Path) -> None:
@@ -1358,40 +1323,6 @@ def test_the_note_that_a_copy_is_wanted_says_when_in_a_key_ending_in_at(log_dire
     wanted = json.loads((log_directory / "activitywatch-sync" / "copy-wanted.json").read_text())
 
     assert wanted == {"wanted_at": "2026-11-16T10:30:00Z"}
-
-
-def write_version_1_note(log_directory: Path, copied_at: str) -> Path:
-    """Leave a note as goodall wrote them before version 2, which named the asked range `start` and `end`."""
-    notes_folder = log_directory / "activitywatch-sync" / "copies"
-    notes_folder.mkdir(parents=True)
-    note = {
-        "schema_version": 1,
-        "copied_at": copied_at,
-        "device_id": DEVICE_ID,
-        "folder": "activitywatch/20261116T080000.000000Z",
-        "overlap_seconds": 600,
-        "buckets": [
-            {"id": WINDOW_BUCKET_ID, "file": events_file_name(WINDOW_BUCKET_ID), "start": None, "end": None},
-        ],
-    }
-    note_file = notes_folder / "20261116T080000.000000Z.json"
-    note_file.write_text(json.dumps(note, indent=2) + "\n")
-    return note_file
-
-
-def test_a_version_1_note_is_still_read_and_left_as_it_was_written(log_directory: Path) -> None:
-    note_file = write_version_1_note(log_directory, "2026-11-16T08:00:00Z")
-    version_1_bytes = note_file.read_bytes()
-    server = working_server()
-
-    result = take_copy(log_directory, server)
-
-    assert result.copied
-    # The version 1 note says the window bucket was last copied at 08:00, so this copy starts ten minutes before.
-    window_range = "?start=2026-11-16T07:50:00Z&end=2026-11-16T10:30:00Z"
-    assert f"/api/0/buckets/{WINDOW_BUCKET_ID}/events{window_range}" in server.requests
-    assert f"/api/0/buckets/{AFK_BUCKET_ID}/events" in server.requests
-    assert note_file.read_bytes() == version_1_bytes
 
 
 def test_upgrading_a_version_1_note_renames_the_asked_range_to_start_at_and_end_at() -> None:
@@ -1422,31 +1353,6 @@ def test_a_note_from_a_newer_goodall_is_passed_over() -> None:
     assert activitywatch_copies.upgrade_note({"schema_version": 3, "copied_at": "2026-11-16T10:30:00Z"}) is None
 
 
-def test_a_new_identifier_recorded_through_onboarding_starts_from_the_beginning(log_directory: Path) -> None:
-    server = working_server()
-    take_copy(log_directory, server)
-    new_device_id = "99999999-aaaa-4bbb-8ccc-dddddddddddd"
-    server.device_id = new_device_id
-    server.requests.clear()
-    activitywatch_copies.note_copy_wanted(log_directory, NOW)
-
-    # Bucket ids are the same on every account's server, so only the identifier says the earlier copy was another's.
-    result = activitywatch_copies.copy_if_wanted(
-        make_runner(server),
-        log_directory,
-        PORT,
-        new_device_id,
-        log_directory / "local-settings.toml",
-        NOW + timedelta(hours=1),
-    )
-
-    assert result.copied
-    assert server.requests[-2:] == [
-        f"/api/0/buckets/{WINDOW_BUCKET_ID}/events",
-        f"/api/0/buckets/{AFK_BUCKET_ID}/events",
-    ]
-
-
 def test_an_events_answer_that_is_not_a_list_is_refused_and_not_kept(log_directory: Path) -> None:
     server = working_server()
 
@@ -1458,13 +1364,10 @@ def test_an_events_answer_that_is_not_a_list_is_refused_and_not_kept(log_directo
 
     runner = make_runner(None)
     runner.answer_with("curl", curl_with_an_error_page)
-    activitywatch_copies.note_copy_wanted(log_directory, NOW)
 
-    result = activitywatch_copies.copy_if_wanted(
-        runner, log_directory, PORT, DEVICE_ID, log_directory / "local-settings.toml", NOW
-    )
+    result = take_copy(log_directory, None, runner=runner)
 
-    assert not result.copied
+    assert result.copied_count == 0
     assert result.problem is not None
     assert result.problem.kind == "activitywatch_answer_unfamiliar"
     assert not (log_directory / "activitywatch").exists()
@@ -1482,11 +1385,8 @@ def test_the_simulated_server_refuses_the_request_shapes_the_real_one_refused_in
 def test_curl_missing_is_a_problem_with_a_next_step(log_directory: Path) -> None:
     runner = make_runner(None)
     runner.answer_with("curl", lambda command: ScriptedAnswer(CommandOutcome.NOT_FOUND))
-    activitywatch_copies.note_copy_wanted(log_directory, NOW)
 
-    result = activitywatch_copies.copy_if_wanted(
-        runner, log_directory, PORT, DEVICE_ID, log_directory / "local-settings.toml", NOW
-    )
+    result = take_copy(log_directory, None, runner=runner)
 
     assert result.problem is not None
     assert result.problem.kind == "activitywatch_curl_unavailable"
@@ -1497,9 +1397,10 @@ def test_a_second_copy_at_the_same_moment_does_not_replace_the_first(log_directo
     take_copy(log_directory, server)
     before = files_and_bytes(log_directory / "activitywatch")
 
-    result = take_copy(log_directory, server)
+    # Another work block's copy, taken in the very same microsecond.
+    result = take_copy(log_directory, server, work_block_id="20261116T120000Z-ada-lovelace-1b2c3d4e")
 
-    assert not result.copied
+    assert result.copied_count == 0
     assert result.problem is not None
     assert files_and_bytes(log_directory / "activitywatch") == before
     assert activitywatch_copies.copy_is_wanted(log_directory)
@@ -1513,7 +1414,7 @@ def test_what_a_killed_copy_left_half_done_is_cleared_before_the_next(log_direct
 
     result = take_copy(log_directory, server)
 
-    assert result.copied
+    assert result.copied_count == 1
     [copy_folder] = (log_directory / "activitywatch").iterdir()
     assert not (copy_folder / "events" / "left-behind.json").exists()
     assert not (log_directory / "activitywatch-sync" / "copy-in-progress").exists()
@@ -1589,7 +1490,7 @@ def test_opening_activitywatch_never_takes_the_keyboard(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Copies of one work block (mixed account mode)
+# Copies of one work block
 
 
 def work_block_time(name: str, started: datetime, ended: datetime) -> activitywatch_copies.WorkBlockTime:
@@ -1732,19 +1633,48 @@ def test_another_accounts_activitywatch_stops_a_work_block_copy_and_none_of_its_
     assert not activitywatch_copies.work_block_is_copied(log_directory, FIRST_WORK_BLOCK)
 
 
-def test_a_whole_account_copy_does_not_count_a_work_block_copy_as_where_it_last_ended(log_directory: Path) -> None:
-    # An account switched from mixed to dedicated: the work block copies hold only work blocks' time, so the
-    # first whole-account copy still asks for everything.
+def write_whole_account_note(log_directory: Path, copied_at: str, schema_version: int = 2) -> None:
+    """A note an older goodall left for a copy of everything since the one before (dedicated account mode)."""
+    notes_folder = log_directory / "activitywatch-sync" / "copies"
+    notes_folder.mkdir(parents=True, exist_ok=True)
+    note = {
+        "schema_version": schema_version,
+        "copied_at": copied_at,
+        "device_id": DEVICE_ID,
+        "folder": f"activitywatch/{copied_at}",
+        "overlap_seconds": 600,
+        "buckets": [
+            {"id": WINDOW_BUCKET_ID, "file": events_file_name(WINDOW_BUCKET_ID), "start_at": None, "end_at": None}
+        ],
+    }
+    (notes_folder / f"{copied_at}.json").write_text(json.dumps(note))
+
+
+@pytest.mark.parametrize("schema_version", [1, 2])
+def test_a_work_block_an_older_goodalls_whole_account_copy_already_holds_is_not_copied_again(
+    log_directory: Path, schema_version: int
+) -> None:
+    # The copy taken when the first work block ended held everything to that moment; the second is copied alone.
     server = mixed_account_server()
-    copy_work_blocks(log_directory, server, [work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END)])
-    server.requests.clear()
+    write_whole_account_note(log_directory, "2026-11-16T10:30:00Z", schema_version)
+    second_start = BLOCK_END + timedelta(hours=1)
+    second_end = second_start + timedelta(minutes=30)
 
-    take_copy(log_directory, server, NOW + timedelta(hours=1))
+    result = copy_work_blocks(
+        log_directory,
+        server,
+        [
+            work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END),
+            work_block_time(SECOND_WORK_BLOCK, second_start, second_end),
+        ],
+        second_end + timedelta(minutes=1),
+    )
 
-    events_requests = [request for request in server.requests if "/events" in request]
-    assert len(events_requests) == 2
-    for request in events_requests:
-        assert "?" not in request
+    assert (result.copied_count, result.problem) == (1, None)
+    assert not activitywatch_copies.work_block_is_copied(log_directory, FIRST_WORK_BLOCK)
+    assert activitywatch_copies.work_block_is_copied(log_directory, SECOND_WORK_BLOCK)
+    for request in [request for request in server.requests if "/events" in request]:
+        assert request.endswith("/events?start=2026-11-16T11:30:00Z&end=2026-11-16T12:00:00Z")
 
 
 def test_in_mixed_account_mode_start_only_checks_that_activitywatch_answers(tmp_path: Path) -> None:
