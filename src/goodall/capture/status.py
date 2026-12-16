@@ -63,8 +63,9 @@ error.
 
 `account_mode` is `dedicated` or `mixed`, as local settings say now
 (ADR 0021). It is shown because it changes what "no work block is active"
-means for the person, paused or not: in dedicated account mode the prompt
-gate refuses their prompts, in mixed account mode it does not.
+means for the person: in dedicated account mode the prompt gate refuses
+their prompts unless they chose to pause or stop (goodall-t2b1), in mixed
+account mode it never does.
 
 The folder checks themselves live in goodall.core.folders, because
 `goodall doctor` asks the same questions and must word the answers the same

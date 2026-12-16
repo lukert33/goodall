@@ -440,8 +440,9 @@ and Antigravity's in `~/.gemini/config/hooks.json`
 ([antigravity-hooks.md](../capture/antigravity-hooks.md)). `goodall doctor` checks
 both; for Antigravity it warns rather than fails.
 
-- [ ] With no work block active, send any prompt in Claude Code in a
-      terminal. It should be refused with a message telling you to run
+- [ ] Before your first work block, send any prompt in Claude Code in a
+      terminal. (After you pause or stop, prompts go through unrecorded
+      instead; see [claude-code-hooks.md](../capture/claude-code-hooks.md).) It should be refused with a message telling you to run
       `goodall start`.
 - [ ] Do the same in the Claude desktop app's Code tab. **Not yet
       confirmed:** that the Code tab runs these hooks the same way. Note

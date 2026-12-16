@@ -51,7 +51,9 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
     add_background_argument(start, notifications.BACKGROUND_STARTS, "started")
     start.set_defaults(command_name="start")
 
-    stop = commands.add_parser("stop", help="End the current work block, which closes the prompt gate.")
+    stop = commands.add_parser(
+        "stop", help="End the current work block; your prompts then go through unrecorded until goodall start."
+    )
     add_background_argument(stop, notifications.BACKGROUND_STOPS, "stopped")
     stop.set_defaults(command_name="stop")
 
@@ -60,7 +62,7 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         help="End the current work block, meaning to continue: the next goodall start names it.",
         description=(
             "End the current work block and remember that recording is paused. While paused goodall is not "
-            "recording, and the prompt gate is closed (in mixed account mode it stays off). goodall start then "
+            "recording, and the prompt gate lets your prompts through without recording them. goodall start then "
             "begins a new work block whose record names the paused one, on the same workstream unless --workstream "
             "names another. goodall stop clears the pause instead."
         ),

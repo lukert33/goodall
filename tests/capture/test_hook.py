@@ -154,25 +154,18 @@ def test_a_prompt_with_no_work_block_is_refused_naming_the_menu_bar_icon_then_th
     )
 
 
-def test_a_prompt_while_recording_is_paused_is_refused_and_told_how_to_record_again(tmp_path: Path) -> None:
+def test_a_prompt_after_the_person_chose_to_stop_goes_through_and_nothing_is_written(tmp_path: Path) -> None:
+    # goodall-t2b1: the person chose to stop recording, so goodall does not
+    # stand between them and their agent.
     eval_account = make_eval_account(tmp_path)
-    work_blocks.write_pause(
-        eval_account.log_directory,
-        "20261116T093000Z-ada-lovelace-0a1b2c3d",
-        "research",
-        datetime.now(UTC) - timedelta(days=2),
-    )
+    work_blocks.write_stopped(eval_account.log_directory, datetime.now(UTC) - timedelta(hours=1))
+    files_before = files_in(eval_account.log_directory)
 
     completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
 
-    assert completed.returncode == 2
-    assert completed.stdout == ""
-    assert completed.stderr == (
-        "Goodall is paused, so it is not recording and this prompt was not sent. "
-        "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
-        "then send your prompt again. "
-        f"If goodall itself is not working, turn its hooks off with touch {hooks_off(eval_account)} in Terminal.\n"
-    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == completed.stderr == ""
+    assert files_in(eval_account.log_directory) == files_before
 
 
 def notice(completed: subprocess.CompletedProcess[str]) -> str:
@@ -448,22 +441,36 @@ def pause_recording(log_directory: Path) -> None:
     )
 
 
-def test_in_dedicated_account_mode_a_prompt_while_paused_is_refused_with_the_pause_message(tmp_path: Path) -> None:
-    # ADR 0021: a paused account is simply not recording, so in dedicated
-    # account mode the prompt gate is closed.
+def test_in_dedicated_account_mode_a_prompt_while_paused_goes_through_and_nothing_is_written(tmp_path: Path) -> None:
+    # goodall-t2b1 (ADR 0021 as amended): the person chose to pause, so the
+    # prompt goes through unrecorded, as in mixed account mode.
     dedicated_account = make_eval_account(tmp_path, account_mode="dedicated")
     pause_recording(dedicated_account.log_directory)
+    files_before = files_in(dedicated_account.log_directory)
+
+    completed = run_hook(dedicated_account.config_directory, ["UserPromptSubmit"], prompt_input())
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == completed.stderr == ""
+    assert files_in(dedicated_account.log_directory) == files_before
+
+
+def test_in_dedicated_account_mode_a_pause_left_behind_by_a_work_block_past_its_end_does_not_open_the_gate(
+    tmp_path: Path,
+) -> None:
+    # A marker still in place means the work block ended by itself and
+    # nobody has settled it: recording ended without the person's choice.
+    dedicated_account = make_eval_account(tmp_path, account_mode="dedicated")
+    pause_recording(dedicated_account.log_directory)
+    started_at = datetime.now(UTC).replace(microsecond=0) - work_blocks.IDLE_LIMIT - timedelta(hours=1)
+    machine = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
+    overdue = records.build_work_block_record("ada-lovelace", "research", started_at, machine)
+    assert work_blocks.create_marker(dedicated_account.log_directory, overdue)
 
     completed = run_hook(dedicated_account.config_directory, ["UserPromptSubmit"], prompt_input())
 
     assert completed.returncode == 2
-    assert completed.stdout == ""
-    assert completed.stderr == (
-        "Goodall is paused, so it is not recording and this prompt was not sent. "
-        "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
-        "then send your prompt again. "
-        f"If goodall itself is not working, turn its hooks off with touch {hooks_off(dedicated_account)} in Terminal.\n"
-    )
+    assert completed.stderr.startswith("Goodall is not recording, so this prompt was not sent.")
 
 
 def test_in_mixed_account_mode_a_prompt_while_paused_goes_through_and_nothing_is_written(tmp_path: Path) -> None:

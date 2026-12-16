@@ -19,10 +19,13 @@ Two jobs, by event:
 - UserPromptSubmit is the prompt gate. When a work block is active it leaves
   a heartbeat naming the Claude session, prints nothing and exits 0, and the
   prompt goes through. Otherwise it refuses the prompt: it writes one or two
-  plain sentences to standard error saying what to do, and exits 2.
-  While recording is paused (`goodall pause`) no work block is active, so
-  the prompt is refused the same way, with a message that says so (in
-  dedicated account mode; in mixed account mode a pause refuses nothing).
+  plain sentences to standard error saying what to do, and exits 2. The
+  exception is a person who chose to end recording (goodall-t2b1): after
+  `goodall pause` or `goodall stop`, and until recording starts again, a
+  prompt goes through with nothing printed and nothing written, as in mixed
+  account mode. Only recording that ended without the person's choice (the
+  time limit, the idle limit, signing out), or that never started, is
+  refused.
   When a work block is active but what Claude Code sent cannot be read, the
   prompt still goes through (see below). The one prompt of a run goodall
   started itself (goodall.capture.goodall_started_sessions, ADR 0038) goes
@@ -175,14 +178,6 @@ HOOK_INPUT_LIMIT = 64 * 1024 * 1024
 NO_WORK_BLOCK_REFUSAL = (
     "Goodall is not recording, so this prompt was not sent. "
     "Choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
-    "then send your prompt again."
-)
-# The same refusal while recording is paused (`goodall pause`, ADR 0021):
-# no work block is active then either, and the person is told why. Record
-# work block is enabled while paused (goodall.surfaces.icon_state).
-PAUSED_REFUSAL = (
-    "Goodall is paused, so it is not recording and this prompt was not sent. "
-    "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
     "then send your prompt again."
 )
 # Shown inside the agent when goodall is not set up or is broken, and so let
@@ -500,6 +495,9 @@ def decide_gate(
 
     In mixed account mode the last two never refuse: the prompt goes
     through silently, recorded only when a work block is active (ADR 0021).
+    In dedicated account mode a prompt with no work block active goes
+    through silently too when the person chose to pause or stop
+    (goodall-t2b1, ADR 0021 as amended 2026-12-15).
     """
     settings = read_local_settings()
     if not isinstance(settings, LocalSettings):
@@ -528,9 +526,11 @@ def decide_gate(
             # Mixed account mode: paused or not, nothing is refused and
             # nothing is written, and the pause is not even read.
             return GateOutcome(GateDecision())
-        # Asked only now, so a prompt that goes through reads no extra file.
-        if work_blocks.read_pause(log_directory) is not None:
-            return GateOutcome(GateDecision(refusal=PAUSED_REFUSAL))
+        # Asked only now, so a prompt recorded in a work block looks at no
+        # extra file. The person chose to stop recording, so the prompt is
+        # theirs to send unrecorded; nothing is written.
+        if work_blocks.recording_was_ended_by_choice(log_directory):
+            return GateOutcome(GateDecision())
         return GateOutcome(GateDecision(refusal=NO_WORK_BLOCK_REFUSAL))
     return GateOutcome(GateDecision(), log_directory, work_block)
 

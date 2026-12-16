@@ -32,14 +32,16 @@ What each command does, in order:
   the record repo, and have the timeline built again from all of it
   (by the builder the command line passes in, goodall.attribution.timeline). If the record cannot be
   written yet it waits in the log directory, a warning says so, and the
-  exit is still 0. With none active it says so and exits 1.
+  exit is still 0. With none active it says so and exits 1. Unless it was
+  run because the person signed out, it then remembers that they chose to
+  stop (goodall.capture.work_blocks, `stopped.json`), so the prompt gate
+  lets prompts through until recording starts again (goodall-t2b1).
 - `goodall pause`: end the active work block exactly as `goodall stop`
   does, then remember that recording is paused and which work block was
   paused (goodall.capture.work_blocks, `pause.json`). There is no paused state
   inside a work block (ADR 0021): while paused goodall is not recording,
-  so in dedicated account mode the prompt gate is closed, and in mixed
-  account mode, where the gate is off, prompts go through unrecorded as at
-  any time outside a work block. `goodall start` while paused starts a NEW
+  and prompts go through unrecorded in both account modes, because the
+  person chose to pause (goodall-t2b1). `goodall start` while paused starts a NEW
   work block whose record names the paused one in `continues_work_block_id`,
   on the paused one's workstream unless --workstream says another, and
   forgets the pause. `goodall stop` while paused only forgets the pause,
@@ -110,7 +112,7 @@ from goodall.core.eval_config import (
     read_eval_for_this_account,
 )
 from goodall.core.folders import describe_folder_problem, log_directory_unreachable_failure, record_repo_missing_failure
-from goodall.core.local_settings import ACCOUNT_MODES, MIXED_ACCOUNT_MODE, read_local_settings
+from goodall.core.local_settings import ACCOUNT_MODES, read_local_settings
 from goodall.core.runner import Command, Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.surfaces import menu_bar_icon, notifications
@@ -230,8 +232,10 @@ def run_start(
     # The pause is over now that a work block is running. Cleared after the
     # marker exists, so the pause is never lost to a start that failed; a
     # crash between the two leaves both, and settling then clears the pause.
-    # A pause file that could not be read is removed here too.
+    # A pause file that could not be read is removed here too. So is the
+    # stop: the person's choice to stop recording ends when recording starts.
     work_blocks.clear_pause(log_directory)
+    work_blocks.clear_stopped(log_directory)
     work_blocks.record_heartbeat(log_directory, now)
     # Started after the marker, so a receiver never runs without a work
     # block. Trap: if goodall were killed between the two, the work block
@@ -507,8 +511,14 @@ def run_stop(
         # yet, settling has already shown that as a warning, and the record
         # waits safely, so this is still success.
         work_blocks.clear_pause(log_directory)
+        remember_stop_if_chosen(log_directory, now, background)
         return exit_codes.SUCCESS
     pause = work_blocks.read_pause(log_directory)
+    # Remembered before anything slow, and before the pause is cleared, so
+    # the prompt gate never finds neither file while the copies are made.
+    # While the marker stands the gate ignores it. Even with nothing to
+    # stop, the person has said they want recording stopped, so it holds.
+    remember_stop_if_chosen(log_directory, now, background)
     # Stopping always ends a pause as well: after goodall stop, the next
     # work block continues nothing.
     work_blocks.clear_pause(log_directory)
@@ -526,6 +536,29 @@ def run_stop(
     if background is not None:
         show_notification(terminal, runner, notifications.background_stop(active.record.workstream, background))
     return exit_codes.SUCCESS
+
+
+def remember_stop_if_chosen(log_directory: Path, now: datetime, background: str | None) -> None:
+    """Remember the stop, so the prompt gate lets prompts through until recording starts again (goodall-t2b1).
+
+    Every stop counts as the person's choice except one made because they
+    signed out: signing in again starts recording (ADR 0021), so the
+    account was never meant to go unrecorded, and that stop forgets any
+    earlier choice, so prompts are refused until recording starts. A stop
+    that finds nothing to stop still counts: the person has said they want
+    recording stopped. A stop by a script or
+    schedule counts, because the person or their researcher set it up to
+    stop recording. A stop file that cannot be written loses only that:
+    the work block has ended and its record is safe, so it is not a
+    failure, and the gate then refuses as it did before.
+    """
+    if background == notifications.SIGN_OUT:
+        work_blocks.clear_stopped(log_directory)
+        return
+    try:
+        work_blocks.write_stopped(log_directory, now)
+    except OSError:
+        pass
 
 
 def run_pause(
@@ -572,9 +605,12 @@ def run_pause(
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is not None:
-        end_active_work_block(terminal, runner, eval_reading, active, now, "Paused", timeline_builder)
+        # Written first, so the prompt gate lets prompts through as soon as
+        # the marker is gone, not only after the copies; it ignores the
+        # pause while the marker stands.
         work_blocks.write_pause(log_directory, active.id, active.record.workstream, now)
-        terminal.show_paragraph(recording_is_paused(eval_reading) + HOW_TO_RECORD_AGAIN)
+        end_active_work_block(terminal, runner, eval_reading, active, now, "Paused", timeline_builder)
+        terminal.show_paragraph(RECORDING_IS_PAUSED + HOW_TO_RECORD_AGAIN)
         if background is not None:
             show_notification(terminal, runner, notifications.background_pause(active.record.workstream, background))
         return exit_codes.SUCCESS
@@ -585,7 +621,7 @@ def run_pause(
     forgotten = marker_before_settling
     if isinstance(forgotten, work_blocks.RunningWorkBlock) and forgotten.is_over(now) and settling.closings:
         work_blocks.write_pause(log_directory, forgotten.id, forgotten.record.workstream, now)
-        terminal.show_paragraph(recording_is_paused(eval_reading) + HOW_TO_RECORD_AGAIN)
+        terminal.show_paragraph(RECORDING_IS_PAUSED + HOW_TO_RECORD_AGAIN)
         return exit_codes.SUCCESS
     pause = work_blocks.read_pause(log_directory)
     if pause is not None:
@@ -594,26 +630,24 @@ def run_pause(
             f"{describe_moment(pause.paused_at)}, so nothing was changed. " + HOW_TO_RECORD_AGAIN
         )
         return exit_codes.SUCCESS
+    # Nothing to pause, but the person has said they want recording to
+    # stop, so the prompt gate lets their prompts through (goodall-t2b1).
+    remember_stop_if_chosen(log_directory, now, background)
     terminal.show_failure(nothing_to_pause_failure())
     return exit_codes.ERROR
 
 
-def recording_is_paused(eval_reading: EvalForThisAccount) -> str:
-    """The sentence said after a pause, so the person knows what it means for their prompts.
-
-    That depends on the account mode (ADR 0021): the prompt gate refuses
-    prompts in dedicated account mode, and is off in mixed account mode,
-    where a prompt sent while paused goes through. Nothing is copied for
-    such a prompt unless its conversation is used again in a later work
-    block, which is copied whole (ADR 0019); goodall copies nothing that
-    several conversations share (ADR 0015), so there is no other way in.
-    """
-    if eval_reading.local_settings.account_mode == MIXED_ACCOUNT_MODE:
-        return (
-            "Recording is paused: goodall is not recording, and Claude Code still takes prompts. A conversation you "
-            "continue in a later work block is copied whole when that work block ends, including what you send now. "
-        )
-    return "Recording is paused: goodall is not recording, and Claude Code refuses prompts until you record again. "
+# Said after a pause, so the person knows what it means for their prompts.
+# The same in both account modes: the person chose to pause, so a prompt
+# sent while paused goes through (ADR 0021 as amended 2026-12-15,
+# goodall-t2b1). Nothing is copied for such a prompt unless its conversation
+# is used again in a later work block, which is copied whole (ADR 0019);
+# goodall copies nothing that several conversations share (ADR 0015), so
+# there is no other way in.
+RECORDING_IS_PAUSED = (
+    "Recording is paused: goodall is not recording, and Claude Code still takes prompts. A conversation you "
+    "continue in a later work block is copied whole when that work block ends, including what you send now. "
+)
 
 
 # Said after a pause as well: both ways out of it.
@@ -994,8 +1028,9 @@ def settle(
     marker = work_blocks.read_marker(log_directory)
     if isinstance(marker, work_blocks.RunningWorkBlock):
         # A work block is running, however it was started, so recording is
-        # not paused: forget a pause left behind (ADR 0021).
+        # not paused or stopped: forget a pause or stop left behind (ADR 0021).
         work_blocks.clear_pause(log_directory)
+        work_blocks.clear_stopped(log_directory)
     if isinstance(marker, work_blocks.DamagedMarker):
         closing = close_damaged_work_block(runner, eval_reading, marker, now)
         if closing is not None:

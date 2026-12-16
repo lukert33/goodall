@@ -56,7 +56,10 @@ what belongs to the work block, and how goodall can tell:
   when it names this work block: it says which work block was paused, on
   which workstream and when, and would otherwise make the next work block
   say it continues one the person asked to have forgotten. A pause that
-  names another work block is left.
+  names another work block is left. The pause also told the prompt gate
+  that the person chose to stop recording (goodall-t2b1), so a stop file,
+  which names no work block, is left in its place and prompts still go
+  through.
 - The Scout export in the log directory, which is derived from every
   transcript, so it is deleted whole (only when goodall made it), to be
   rebuilt with `goodall export scout`. The redacted Scout export beside it
@@ -1071,6 +1074,9 @@ def carry_out(
                 deleted_sessions.append((agent_session.app_family.name, agent_session.id))
             if deleted_sessions:
                 agent_session_copies.note_agent_sessions_deleted(log_directory, deleted_sessions)
+            if plan_removes_the_pause(log_directory, plan):
+                # Written before the pause goes, so the gate never sees neither.
+                work_blocks.write_stopped(log_directory, now)
             for kind in plan.kinds:
                 if kind.kind == WORK_BLOCK_FIXES:
                     continue
@@ -1089,6 +1095,15 @@ def carry_out(
     if outcome.written and plan.work_block.waiting_file is not None:
         plan.work_block.waiting_file.unlink(missing_ok=True)
     return DeletionOutcome(outcome)
+
+
+def plan_removes_the_pause(log_directory: Path, plan: DeletionPlan) -> bool:
+    """True when the plan deletes the pause, because it names the work block being deleted."""
+    pause_file = work_blocks.WorkBlockFiles(log_directory).pause
+    for kind in plan.kinds:
+        if pause_file in kind.places:
+            return True
+    return False
 
 
 def remove_place(place: Path) -> None:
