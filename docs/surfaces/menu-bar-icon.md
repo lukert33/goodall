@@ -50,6 +50,8 @@ goes when it is deleted.
 | **Mark mistake…** | `goodall mistake mark --page` |
 | **Activity…** | `goodall activity` |
 | **Settings…** | `goodall settings` |
+| **Update goodall to 0.2.0**, only while a newer version exists and goodall is in your home folder | `goodall update` |
+| **Update available…**, only while a newer version exists and goodall is installed for every account | `goodall update --page` |
 | **Quit goodall** | `goodall stop` if goodall is recording or paused, then the icon leaves |
 
 - Items that make no sense right now are gray: you cannot pause when nothing
@@ -141,6 +143,32 @@ goes when it is deleted.
   it does not work, the menu says so as for any command, and
   `goodall activity` in Terminal gives the reason and the next step.
 
+### Updating goodall
+
+The item sits between **Settings…** and **Quit goodall**, with no separator of its own, and is not in the menu
+while no newer version exists. There is no badge, no notification and no "Check for updates…" item: the daily check
+(`goodall update --check`) keeps its answer in `update-check.json`, and `goodall icon-state` reads that file.
+
+- **A home-folder install** shows "Update goodall to 0.2.0", with the real version. It runs `goodall update`, which
+  holds the menu like Pause: the first line says "Updating goodall…" and every item is gray. It is gray while a
+  work block is recording, because `goodall update` refuses then, and works while paused, because pausing ends the
+  work block. When it works nothing is said and the item goes, because the next `icon-state` answer comes from the
+  new goodall and finds the installed version equal to the newest one (`update-check.json` itself is not
+  rewritten by `goodall update`, so its `update_available` is not trusted). When it does not work the menu shows the
+  usual `!` and two gray lines, the item stays, and the log says why (a work block open, a clone with changes of
+  your own).
+- **An every-account install** shows "Update available…", which stays enabled while recording because it changes
+  nothing. It runs `goodall update --page`, which opens a page, `update-page.html` in goodall's settings folder,
+  headed "Goodall 0.2.0 is out", saying an administrator has to update goodall and giving, one to a line, the
+  commands to run in the clone they installed from: `git fetch --tags`, `git switch --detach v0.2.0` and
+  `scripts/install-for-every-account.sh`.
+- `goodall update` finds `uv` in its usual install places (`~/.local/bin`, `~/.cargo/bin`, Homebrew's folder,
+  `/usr/local/bin`) as well as on the `PATH`, because the icon starts goodall with almost none. `git` is
+  `/usr/bin/git`, which a program started with no `PATH` still finds.
+- `goodall update` does not replace the icon program itself, `/Applications/goodall.app`, which only an
+  administrator can change. The icon only runs goodall commands, so it keeps working with the new goodall; the
+  administrator's script rebuilds it.
+
 ### When a command does not work
 
 Nothing pops up. The menu gains two gray lines: which item did not work, and
@@ -222,13 +250,14 @@ The document is printed either way.
     {"name": "research", "main": true},
     {"name": "engineering", "main": false}
   ],
-  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true, "mark_mistake": true, "work_blocks": true, "keep_recording": true},
+  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true, "mark_mistake": true, "work_blocks": true, "keep_recording": true, "update": false},
   "time_limit": {"stops_at": "2026-11-16T10:30:00Z", "near": false},
   "setup": {"usable": true, "reason": null},
   "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
   "ask_notification_permission": true,
   "hooks_off": false,
-  "hooks_off_line": null
+  "hooks_off_line": null,
+  "update": null
 }
 ```
 
@@ -247,6 +276,7 @@ The document is printed either way.
 | `watch_folder` | The folder whose changes mean "ask again": the one holding `active-work-block.json` and `pause.json`, or, before the first work block has made that folder, the log directory it will appear in. `null` when setup is not usable. |
 | `ask_notification_permission` | `true` when setup is usable, `false` otherwise. The first time the helper reads `true` in a run, it asks macOS whether goodall may show notifications (see "Notifications" below). |
 | `hooks_off` | `true` while the hooks-off file (`~/.config/goodall/hooks-off`) exists, so goodall's hooks do nothing: no prompt is checked and no heartbeat is left (docs/capture/claude-code-hooks.md). Read whether or not setup is usable. |
+| `update` | `null` while no newer version is known; otherwise `{"newest_version": "0.2.0", "install": "home_folder", "label": "Update goodall to 0.2.0"}`. `install` is `home_folder` (the item runs `goodall update`) or `every_account` (it runs `goodall update --page`, and `label` is "Update available…"). `enabled.update` is false while recording in a home-folder install, and true otherwise. Read whether or not setup is usable. |
 | `hooks_off_line` | While `hooks_off`, the gray line the menu shows under the status line, such as "Goodall's hooks are turned off. To turn them back on, delete ~/.config/goodall/hooks-off."; otherwise `null`. |
 
 Nothing in `status_line` or `setup.reason` says "eval": the icon shows them

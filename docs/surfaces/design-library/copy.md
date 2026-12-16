@@ -4675,6 +4675,24 @@ Sessions goodall could not place in a repository
 3 sessions, 30 Nov 2026 to 2 Dec 2026
 ```
 
+## The update page
+
+### Update goodall for every account
+
+[Picture](images/update-page.png). A newer version exists and goodall is installed for every account.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Goodall 0.2.0 is out
+
+Goodall is installed for every account on this Mac, so an administrator has to update it. In Terminal, they go to the goodall folder they installed from and run these commands.
+
+git fetch --tags
+git switch --detach v0.2.0
+scripts/install-for-every-account.sh
+```
+
 ## The menu bar icon
 
 ### Menu bar icon: Not set up
@@ -4816,6 +4834,71 @@ Add note…
 Mark mistake…
 Activity…
 Settings…
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: A newer version exists
+
+[Picture](images/menu-bar-8-update-offered.png). goodall is in the home folder; the item sits above Quit goodall.
+
+```text
+Mon 14 Dec 09:41
+Not recording
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: Updating
+
+[Picture](images/menu-bar-9-updating.png). Update goodall to 0.2.0 was chosen and the command is running.
+
+```text
+Mon 14 Dec 09:41
+Updating goodall…
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: The update did not work
+
+[Picture](images/menu-bar-10-update-did-not-work.png). The command failed; the item stays.
+
+```text
+Mon 14 Dec 09:41
+Not recording
+"Update goodall to 0.2.0" did not work.
+Details are in ~/evals/garden-pilot-logs
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
 Quit goodall
 Tool tip: Not recording
 Drawn from the menu's model: the rows and the icon's look are the real ones.

@@ -59,7 +59,7 @@ PAGES = [
         "4. Activity, work blocks, teardown",
         ["activity-", "work-blocks-", "teardown-", "backfill-", "insights-approval-"],
     ),
-    ("menu", "5. Menu bar", ["menu-bar-"]),
+    ("menu", "5. Menu bar", ["menu-bar-", "update-page"]),
     ("parts", "6. Parts to reuse", ["parts-"]),
 ]
 PROPOSALS_PAGE = ("proposals", "7. Proposals")

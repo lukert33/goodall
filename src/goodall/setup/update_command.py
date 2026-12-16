@@ -34,6 +34,7 @@ Decisions a reader would otherwise reverse-engineer:
 """
 
 import importlib.metadata
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -48,7 +49,7 @@ from goodall.core.local_settings import read_local_settings
 from goodall.core.runner import Command, CommandResult, Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.setup import every_account_install, system_places, update_check
-from goodall.surfaces import menu_bar_icon
+from goodall.surfaces import menu_bar_icon, pages, update_page
 
 ADMINISTRATOR_COMMAND = "scripts/install-for-every-account.sh"
 RELEASE_TAG_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -90,9 +91,17 @@ def active_work_block_now(now: datetime) -> RunningWorkBlock | None:
 Clock = Callable[[], datetime]
 
 
-def run_update(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool, check_only: bool = False) -> int:
-    """Run `goodall update` and return its exit code. With `check_only`, only say whether a newer version exists."""
+def run_update(
+    terminal: Terminal, runner: Runner, clock: Clock, as_json: bool, check_only: bool = False, show_page: bool = False
+) -> int:
+    """Run `goodall update` and return its exit code.
+
+    With `check_only`, only say whether a newer version exists. With `show_page`, open the page that tells an
+    administrator how to install the newest version found, and change nothing.
+    """
     old_version = installed_version()
+    if show_page:
+        return open_administrator_page(terminal, runner, as_json)
     if check_only:
         clone = every_account_install.folder_goodall_was_installed_from()
         return update_check.run_check(terminal, runner, clone, old_version, clock(), as_json)
@@ -122,6 +131,62 @@ def run_update(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool, 
     problem = move_and_reinstall(runner, clone, tag)
     outcome = "updated" if problem is None else "failed"
     return show_report(terminal, UpdateReport(outcome, old_version, new_version, problem), as_json)
+
+
+def open_administrator_page(terminal: Terminal, runner: Runner, as_json: bool) -> int:
+    """Write the page naming the commands an administrator runs, and open it (`goodall update --page`).
+
+    The version is the newest one the last `goodall update --check` found and kept: this command makes no request.
+    """
+    last = update_check.read_last_answer()
+    newest = last.get("newest_version") if last is not None else None
+    if not isinstance(newest, str):
+        failure = Failure(
+            kind="no_newer_version_known",
+            what_happened="Goodall has not found a newer version, so it has no update page to open.",
+            why="The page names the newest version that goodall update --check found and kept.",
+            what_to_do_next="Run goodall update --check, then run goodall update --page again.",
+            commands_to_try=("goodall update --check", "goodall update --page"),
+        )
+        return show_page_failure(terminal, failure, as_json)
+    folder = update_check.answer_file()
+    if folder is None:
+        return show_page_failure(terminal, page_not_written("GOODALL_CONFIG_DIR is a relative path"), as_json)
+    try:
+        page = update_page.write_page(folder.parent, newest)
+    except OSError as error:
+        return show_page_failure(terminal, page_not_written(str(error)), as_json)
+    open_problem = pages.open_in_browser(runner, page)
+    if as_json:
+        document: dict[str, object] = {"outcome": "page_opened" if open_problem is None else "page_not_opened"}
+        document["newest_version"] = newest
+        document["page"] = str(page)
+        terminal.write_json(document)
+    elif open_problem is None:
+        terminal.show_paragraph(f"Goodall opened a page in your browser that says how to install goodall {newest}.")
+    else:
+        terminal.show_paragraph(
+            f"Goodall could not open your browser ({open_problem}). Open this file yourself: "
+            f"{pages.as_written_for_people(page)}"
+        )
+    return exit_codes.SUCCESS
+
+
+def page_not_written(reason: str) -> Failure:
+    return Failure(
+        kind="update_page_not_written",
+        what_happened=f"Goodall could not write the update page: {reason}.",
+        why="The page is kept in the folder that holds goodall's local settings.",
+        what_to_do_next="Check that you can write to that folder (GOODALL_CONFIG_DIR, normally ~/.config/goodall).",
+    )
+
+
+def show_page_failure(terminal: Terminal, failure: Failure, as_json: bool) -> int:
+    if as_json:
+        terminal.write_json({"outcome": "failed", "failures": [failure.as_json()]})
+    else:
+        terminal.show_failure(failure)
+    return exit_codes.ERROR
 
 
 @dataclass(frozen=True)
@@ -257,9 +322,33 @@ def describe_head(runner: Runner, clone: Path) -> str | None:
     return described.standard_output.strip()
 
 
+# Where uv is usually installed, besides a PATH: the menu bar icon starts goodall with almost no PATH
+# (docs/surfaces/menu-bar-icon.md), so `goodall update` run from the menu cannot find uv by searching. The first two
+# are inside the home folder (uv's own installer, and cargo); the others are Homebrew's and a manual install's.
+# Tests replace UV_FIXED_PLACES, so a real uv on the developer's Mac never answers for a test.
+UV_HOME_PLACES = (".local/bin/uv", ".cargo/bin/uv")
+UV_FIXED_PLACES = (Path("/opt/homebrew/bin/uv"), Path("/usr/local/bin/uv"))
+
+
+def find_uv(runner: Runner) -> Path | None:
+    """Where uv is: on the PATH, else in the places uv is usually installed; None when it is in none of them.
+
+    git needs no such search: it is /usr/bin/git on a Mac, and a program started with no PATH at all still
+    finds it there. (Trap: a git installed only by Homebrew is found by a Terminal's PATH and not by the menu.)
+    """
+    found = runner.find_program("uv")
+    if found is not None:
+        return found
+    candidates = [Path.home() / place for place in UV_HOME_PLACES] + list(UV_FIXED_PLACES)
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def move_and_reinstall(runner: Runner, clone: Path, tag: str) -> Failure | None:
     """Check out `tag` and reinstall goodall from the clone; None when both worked."""
-    uv = runner.find_program("uv")
+    uv = find_uv(runner)
     if uv is None:
         return Failure(
             kind="uv_not_found",
