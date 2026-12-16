@@ -301,13 +301,17 @@ def test_a_file_with_an_unknown_layout_version_is_refused_with_what_to_do(tmp_pa
     assert "report" in screen
 
 
-def test_a_page_that_could_not_open_is_said_with_where_to_find_it(tmp_path: Path) -> None:
+def test_a_page_that_could_not_open_stops_at_once_and_leaves_the_words_to_the_caller(
+    tmp_path: Path, no_real_waiting: list[float]
+) -> None:
     runner = FakeRunner()
     runner.answer_with("open", lambda command: ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=1))
     screen = io.StringIO()
     terminal = Terminal(screen, screen, standard_input=io.StringIO())
 
-    insights_approval_page.ask(terminal, runner, REQUEST, 1)
+    answer = insights_approval_page.ask(terminal, runner, REQUEST, 1)
 
-    assert "could not open" in screen.getvalue()
-    assert "Finder" in screen.getvalue()
+    assert answer.outcome == "page_not_opened"
+    assert answer.app_sources == ()
+    assert no_real_waiting == []
+    assert screen.getvalue() == ""

@@ -4,7 +4,7 @@ Called by the insights command (ADR 0048) before it gives any words. It
 passes what it found for the request (the days, the agent apps, the
 project folders, and the name of the app that asked, or None) and gets
 back what the person decided: Approved with what stayed ticked,
-Cancelled, or no answer in time. The page and its words are the owner's
+Cancelled, or no answer in time; or that the page could not be opened. The page and its words are the owner's
 (Beads goodall-4ev6.11.3); a change to them is the owner's.
 
 The terminal never asks (ADR 0030), so this is a page like the teardown
@@ -31,6 +31,13 @@ Decisions a reader would otherwise reverse-engineer:
   apps and folders it listed, and an approval needs at least one of each:
   a file that breaks that is refused with a failure, and goodall keeps
   waiting, since the page is still open to correct.
+- When `open` cannot show the page, ask() stops at once and returns
+  "page_not_opened", printing nothing: the caller says why and what to do.
+  A command run inside an agent's sandbox meets this (macOS `open` is
+  refused there; docs/analysis/insights-command-spike.md, Q4), and that
+  command could not read the answer in `~/Downloads` either, so waiting
+  would only hold the agent for an hour. The page's folder is removed as
+  ask() returns, so there is no file left to open by hand.
 - With no project to tick, nothing could go, so the page opens with its
   "nothing to share" line. The caller refuses a request with no project
   before it gets here.
@@ -53,7 +60,7 @@ from goodall.core import exit_codes
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.surfaces import pages
-from goodall.surfaces.pages import as_written_for_people, downloads_folder
+from goodall.surfaces.pages import downloads_folder
 
 FILE_NAME = "goodall-insights-approval.toml"
 FILE_NAMES = pages.SavedFileNames("goodall-insights-approval", (".toml", ".toml.txt"))
@@ -125,7 +132,7 @@ class ApprovalRequest:
 
 @dataclass(frozen=True)
 class ApprovalAnswer:
-    """What the person decided: outcome "approved", "cancelled" or "no_answer".
+    """What the person decided: outcome "approved", "cancelled" or "no_answer", or "page_not_opened".
 
     Only an approval holds anything: the sources of the apps that stayed
     ticked, in the request's order, and the folders that stayed ticked.
@@ -137,13 +144,15 @@ class ApprovalAnswer:
 
 
 NO_ANSWER = ApprovalAnswer("no_answer", (), ())
+PAGE_NOT_OPENED = ApprovalAnswer("page_not_opened", (), ())
 
 
 def ask(terminal: Terminal, runner: Runner, request: ApprovalRequest, wait_minutes: int = 60) -> ApprovalAnswer:
     """Open the page, wait up to `wait_minutes` for the person's answer, and return it.
 
     "no_answer" when no usable file arrived in time or the person pressed
-    Control-C. Nothing is given to anyone by this module: the caller gives
+    Control-C. "page_not_opened" at once, with nothing printed, when the
+    browser could not be asked to show the page. Nothing is given to anyone by this module: the caller gives
     words only for "approved".
     """
     one_time_code = pages.new_one_time_code()
@@ -170,9 +179,8 @@ def ask(terminal: Terminal, runner: Runner, request: ApprovalRequest, wait_minut
         with pages.private_page_folder("goodall-insights-approval-") as page_folder:
             page = write_page(page_folder, one_time_code, request)
             watch.note_earlier_files()
-            open_problem = pages.open_in_browser(runner, page)
-            if open_problem is not None:
-                terminal.show_warnings([page_not_opened_warning(page, open_problem)])
+            if pages.open_in_browser(runner, page) is not None:
+                return PAGE_NOT_OPENED
             pages.wait_for_saved_file(terminal, watch, use_file, reminder, limit_seconds=wait_minutes * 60.0)
     except KeyboardInterrupt:
         return NO_ANSWER
@@ -415,16 +423,4 @@ def file_unreadable_failure(saved_file: Path, problem: str) -> Failure:
         ),
         why="The page saves its answer in a fixed layout, and goodall reads only that layout.",
         what_to_do_next="This is a mistake in goodall; please report it. Nothing was shared, so you can ask again.",
-    )
-
-
-def page_not_opened_warning(page: Path, problem: str) -> Failure:
-    """The warning when `open` could not show the page."""
-    return Failure(
-        kind="insights_approval_page_not_opened",
-        what_happened=f"Goodall could not open the approval page in your browser: {problem}.",
-        why="The page is written, and goodall is waiting for your answer all the same.",
-        what_to_do_next=(
-            f"Open this file in your browser yourself, by double-clicking it in Finder: {as_written_for_people(page)}"
-        ),
     )
