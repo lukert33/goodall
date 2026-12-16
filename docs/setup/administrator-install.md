@@ -322,6 +322,14 @@ The administrator install has Homebrew install ActivityWatch when it can
 ("Installing ActivityWatch" above); the macOS permissions its window
 watcher needs stay by hand.
 
+First sign-in setup, like `goodall onboard` in any account, also writes a
+LaunchAgent in the eval account's own `~/Library/LaunchAgents` that runs
+`goodall update --check` once a day, at noon or when the Mac next wakes
+after it ([setup-by-hand.md](setup-by-hand.md)). It is per account, not in
+`/Library/LaunchAgents`, so the administrator install itself writes no
+LaunchAgent for it. `check_for_updates = false` in local settings turns the
+check off.
+
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
 settings only: your display name, and your contributor id at
@@ -410,11 +418,14 @@ prints where they are.
   started it, so it is not started again until the next sign-in), unloads
   and removes the LaunchAgent onboarding wrote for ActivityWatch (which
   ends the ActivityWatch it started, and leaves ActivityWatch and its data
-  alone), takes goodall's hooks out of Claude Code's and Antigravity's
-  settings, and
-  removes local settings, the env file and the first sign-in marker. It
-  commits a teardown record to the record repo
-  ([record-schemas.md](../capture/record-schemas.md)).
+  alone), unloads and removes the LaunchAgent onboarding wrote to run
+  `goodall update --check` once a day
+  (`~/Library/LaunchAgents/io.github.lukert33.goodall.update-check.plist`),
+  takes goodall's hooks out of Claude Code's and Antigravity's settings,
+  and removes the update check's last answer, local settings, the env file
+  and the first sign-in marker. It commits a teardown record to the record
+  repo ([record-schemas.md](../capture/record-schemas.md)), which leaves out
+  the update check: it is about goodall, not the eval.
 - **From an administrator account** it also removes, each with `sudo` and
   the terminal handed over, both LaunchAgents, `/etc/paths.d/goodall`, the
   staged answers file and the first-run script, then the staging folder
