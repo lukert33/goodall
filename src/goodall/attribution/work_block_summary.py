@@ -525,9 +525,22 @@ def set_words(row: SummaryRow, words: str) -> None:
 
 def words_in_line(record: object, row: SummaryRow) -> str | None:
     """The words of one transcript line, for a prompt (the whole message) or a reply (one content block)."""
-    if not isinstance(record, dict) or row.pointer is None:
+    if row.pointer is None:
         return None
     _, _, content_block, source = row.pointer
+    return words_of_record(record, source, content_block, whole_message=row.kind != ROW_REPLY)
+
+
+def words_of_record(record: object, source: str, content_block: int | None, whole_message: bool) -> str | None:
+    """The words of one Claude transcript line or Codex rollout line, or None when it holds none.
+
+    With `whole_message`, the words of a prompt: every block of words in
+    the message, less the blocks the harness added (HARNESS_TEXT_STARTS).
+    Otherwise the words of a reply: the one content block `content_block`.
+    goodall.attribution.session_words reads with it too.
+    """
+    if not isinstance(record, dict):
+        return None
     if source == SOURCE_CODEX:
         container = record.get("payload")
     else:
@@ -536,12 +549,12 @@ def words_in_line(record: object, row: SummaryRow) -> str | None:
         return None
     content = container.get("content")
     if isinstance(content, str):
-        if row.kind == ROW_REPLY and content_block is not None:
+        if not whole_message and content_block is not None:
             return None
         return content
     if not isinstance(content, list):
         return None
-    if row.kind == ROW_REPLY:
+    if not whole_message:
         if content_block is None or content_block >= len(content):
             return None
         return words_of_block(content[content_block])
