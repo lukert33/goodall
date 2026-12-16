@@ -145,7 +145,10 @@ nobody reads, nor by teardown or signing out. A work block that
    | `Codex` | Codex entries from `codex_desktop` or an originator goodall does not list (`other_source_application`) |
 
    The warning gives how long it was in front, cut to the work block, in
-   whole minutes, or "under a minute". That time includes any time the
+   whole minutes written out as words ("24 minutes", "1 hour and 5
+   minutes"), or "under a minute": the project owner (2026-12-16) asks for
+   units written out in sentences, and abbreviations such as "24 min" only
+   in labels, like a timeline row. That time includes any time the
    person was away from the keyboard with the application still in front.
    For the Claude app, the words are the project owner's (2026-12-16): it
    says the active sessions were likely in the Anthropic cloud, not

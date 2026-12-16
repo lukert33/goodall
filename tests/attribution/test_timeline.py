@@ -1590,7 +1590,7 @@ def test_goodall_timeline_says_the_claude_app_was_in_front_with_no_agent_session
 
 # The owner's words for the Claude app in front with no agent session from it (goodall-ui7k, 2026-12-16).
 CLAUDE_APP_IN_FRONT_24_MINUTES = (
-    "The Claude app was in front for 24 min of this work block, and no agent session from it is in the timeline."
+    "The Claude app was in front for 24 minutes of this work block, and no agent session from it is in the timeline."
 )
 CLAUDE_APP_LIKELY_IN_THE_CLOUD = (
     "This is likely because the active sessions were in the Anthropic cloud, and not logging transcripts locally."
@@ -1934,7 +1934,7 @@ def test_a_running_work_blocks_window_activity_is_asked_of_activitywatch_and_no_
     assert timeline_run.exit_code == 0, timeline_run.everything_printed
     assert rows_shown(timeline_run) == ["human application_focus Claude (2 min) activitywatch"]
     # No Claude session is in the running work block, so the Claude app's time in front is named.
-    assert "The Claude app was in front for 2 min of this work block" in timeline_run.standard_error
+    assert "The Claude app was in front for 2 minutes of this work block" in timeline_run.standard_error
     assert_nothing_private_in(timeline_run.everything_printed)
     assert files_and_contents(eval_account.log_directory) == log_directory_before
 
