@@ -27,6 +27,11 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     update.add_argument(
+        "--check",
+        action="store_true",
+        help="Only say whether a newer tagged version exists, and keep the answer in a file. Installs nothing.",
+    )
+    update.add_argument(
         "--json",
         action="store_true",
         help="Print the result as one JSON document on standard output, for agents and scripts.",
@@ -36,4 +41,4 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
 
 def run(command_name: str, arguments: argparse.Namespace, context: CommandContext) -> int:
     """Run the command a person typed (one of COMMAND_NAMES) and return its exit code."""
-    return run_update(context.terminal, context.runner, context.clock, arguments.json)
+    return run_update(context.terminal, context.runner, context.clock, arguments.json, arguments.check)

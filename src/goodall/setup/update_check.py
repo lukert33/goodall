@@ -1,0 +1,210 @@
+"""`goodall update --check`: say whether a newer tagged version of goodall exists (goodall-oxkk.3).
+
+Called by goodall.setup.update_command when `--check` is given. It asks GitHub for goodall's tags, compares the
+newest with the installed version, prints the answer and keeps it in a small file. It downloads and installs nothing;
+`goodall update` does that.
+
+The answer file is `update-check.json` in the folder that holds local settings (`GOODALL_CONFIG_DIR`, normally
+`~/.config/goodall`), written whole through a temporary file and `os.replace`. The daily LaunchAgent
+(goodall-oxkk.5) writes it by running this command, and the menu bar's state (goodall-oxkk.6) reads it, so both
+need only the file's shape, not this code:
+
+    {"schema_version": 1, "checked_at": "2026-12-16T12:00:00+00:00", "installed_version": "0.1.0",
+     "newest_version": "0.10.0", "update_available": true}
+
+Decisions a reader would otherwise reverse-engineer:
+
+- **No account, no prompt.** The request goes to goodall's public HTTPS address with `git ls-remote --tags`, with
+  git's terminal prompt off, credential helpers emptied and a short timeout. It does not use the clone's own origin
+  address: that may be an SSH address, which needs a key.
+- **Only goodall's own repository is asked.** When the clone's origin names another repository (a fork) or the clone
+  cannot be found, no request is made and the report says so. Nothing is written then: the file only ever holds an
+  answer about goodall's own releases.
+- **Offline is not an error a person must act on.** A failed or timed out request exits 0, says the check could not
+  be made, and leaves the last answer in the file untouched and shows it.
+- **Never called from a hook.** The hook path makes no network call and must stay fast.
+- **Newest tag means highest version number**, as in `goodall update`: `v0.10.0` is newer than `v0.9.0`.
+"""
+
+import json
+import os
+import re
+from datetime import datetime
+from pathlib import Path
+
+from goodall.core import exit_codes
+from goodall.core.local_settings import RelativeConfigDirectoryError, find_local_settings_location
+from goodall.core.runner import Command, Runner
+from goodall.core.terminal import Failure, Terminal
+
+ANSWER_FILE_NAME = "update-check.json"
+ANSWER_SCHEMA_VERSION = 1
+GOODALL_REPOSITORY_ADDRESS = "https://github.com/lukert33/goodall.git"
+# Every spelling of goodall's own repository an origin may have.
+OWN_REPOSITORY_PATTERN = re.compile(
+    r"^(https://github\.com/|ssh://git@github\.com/|git@github\.com:)lukert33/goodall(\.git)?/?$", re.IGNORECASE
+)
+RELEASE_TAG_PATTERN = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
+VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)\.(\d+)")
+# Short, because a person may be offline and the daily check must not hang.
+LS_REMOTE_TIMEOUT_SECONDS = 20.0
+GIT_LOCAL_TIMEOUT_SECONDS = 20.0
+
+
+def answer_file() -> Path | None:
+    """Where the last answer is kept, or None when GOODALL_CONFIG_DIR is a relative path."""
+    try:
+        return find_local_settings_location().config_directory / ANSWER_FILE_NAME
+    except RelativeConfigDirectoryError:
+        return None
+
+
+def read_last_answer() -> dict[str, object] | None:
+    """The answer file's contents, or None when it is missing or not one goodall wrote."""
+    file = answer_file()
+    if file is None:
+        return None
+    try:
+        loaded = json.loads(file.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(loaded, dict) or loaded.get("schema_version") != ANSWER_SCHEMA_VERSION:
+        return None
+    return loaded
+
+
+def write_answer(answer: dict[str, object]) -> None:
+    """Replace the answer file whole. A folder that cannot be written is not worth failing the check for."""
+    file = answer_file()
+    if file is None:
+        return
+    temporary_file = file.with_name(file.name + ".tmp")
+    try:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        temporary_file.write_text(json.dumps(answer, indent=2) + "\n")
+        os.replace(temporary_file, file)
+    except OSError:
+        return
+
+
+def version_numbers(version: str, pattern: re.Pattern[str]) -> tuple[int, int, int] | None:
+    matched = pattern.match(version)
+    if matched is None:
+        return None
+    return (int(matched.group(1)), int(matched.group(2)), int(matched.group(3)))
+
+
+def newest_release(listing: str) -> str | None:
+    """The highest version among the release tags in `git ls-remote --tags` output, like `0.10.0`, or None."""
+    best: tuple[int, int, int] | None = None
+    for line in listing.splitlines():
+        _, _, reference = line.partition("\t")
+        name = reference.removeprefix("refs/tags/").removesuffix("^{}")
+        numbers = version_numbers(name, RELEASE_TAG_PATTERN)
+        if numbers is not None and (best is None or numbers > best):
+            best = numbers
+    if best is None:
+        return None
+    return f"{best[0]}.{best[1]}.{best[2]}"
+
+
+def origin_address(runner: Runner, clone: Path) -> str:
+    """The address the clone's `origin` names, or an empty string."""
+    result = runner.run(
+        Command(
+            ["git", "-C", str(clone), "remote", "get-url", "origin"],
+            timeout_seconds=GIT_LOCAL_TIMEOUT_SECONDS,
+            removed_environment_prefixes=["GIT_"],
+        )
+    )
+    return result.standard_output.strip() if result.succeeded else ""
+
+
+def ask_for_tags(runner: Runner) -> str | None:
+    """The listing of goodall's tags, or None when the request failed for any reason."""
+    result = runner.run(
+        Command(
+            [
+                "git",
+                "-c",
+                "credential.helper=",
+                "-c",
+                "credential.interactive=never",
+                "ls-remote",
+                "--tags",
+                GOODALL_REPOSITORY_ADDRESS,
+            ],
+            timeout_seconds=LS_REMOTE_TIMEOUT_SECONDS,
+            removed_environment_prefixes=["GIT_", "SSH_ASKPASS"],
+            extra_environment={"GIT_TERMINAL_PROMPT": "0"},
+        )
+    )
+    return result.standard_output if result.succeeded else None
+
+
+def run_check(
+    terminal: Terminal, runner: Runner, clone: Path | None, installed: str, now: datetime, as_json: bool
+) -> int:
+    """Run `goodall update --check` and return its exit code, always success."""
+    if clone is None or not OWN_REPOSITORY_PATTERN.match(origin_address(runner, clone)):
+        return show_not_asked(terminal, installed, as_json)
+    listing = ask_for_tags(runner)
+    newest = newest_release(listing) if listing is not None else None
+    if newest is None:
+        return show_could_not_check(terminal, installed, as_json)
+    installed_numbers = version_numbers(installed, VERSION_PATTERN)
+    newest_numbers = version_numbers(newest, VERSION_PATTERN)
+    update_available = (
+        installed_numbers is not None and newest_numbers is not None and newest_numbers > installed_numbers
+    )
+    answer: dict[str, object] = {
+        "schema_version": ANSWER_SCHEMA_VERSION,
+        "checked_at": now.isoformat(),
+        "installed_version": installed,
+        "newest_version": newest,
+        "update_available": update_available,
+    }
+    write_answer(answer)
+    if as_json:
+        terminal.write_json({"outcome": "checked", **answer})
+    elif update_available:
+        terminal.show_paragraph(f"goodall {newest} is out, and you have {installed}. Run goodall update to install it.")
+    else:
+        terminal.show_paragraph(f"goodall {installed} is the newest version.")
+    return exit_codes.SUCCESS
+
+
+def show_not_asked(terminal: Terminal, installed: str, as_json: bool) -> int:
+    """This goodall is not a clone of goodall's own repository: nothing was asked, nothing is kept."""
+    failure = Failure(
+        kind="not_goodalls_own_repository",
+        what_happened=(
+            "This goodall was not installed from goodall's own repository, so it did not look for a newer version."
+        ),
+        why="It only asks about the releases of the repository it came from, and only when that is goodall's own.",
+        what_to_do_next="Ask whoever gave you this goodall whether a newer version exists.",
+    )
+    if as_json:
+        terminal.write_json({"outcome": "not_asked", "installed_version": installed, "failures": [failure.as_json()]})
+    else:
+        terminal.show_paragraph(failure.what_happened + " " + failure.what_to_do_next)
+    return exit_codes.SUCCESS
+
+
+def show_could_not_check(terminal: Terminal, installed: str, as_json: bool) -> int:
+    """The request failed. Exit 0: being offline is nothing to fix. The last answer stays in its file."""
+    last = read_last_answer()
+    if as_json:
+        document: dict[str, object] = {"outcome": "could_not_check", "installed_version": installed}
+        if last is not None:
+            document["last_answer"] = last
+        terminal.write_json(document)
+        return exit_codes.SUCCESS
+    terminal.show_paragraph(
+        "goodall could not look for a newer version. Nothing was changed. Try again when you are online."
+    )
+    if last is not None:
+        terminal.show_paragraph(
+            f"The last check, at {last.get('checked_at')}, found goodall {last.get('newest_version')}."
+        )
+    return exit_codes.SUCCESS

@@ -47,7 +47,7 @@ from goodall.core import exit_codes
 from goodall.core.local_settings import read_local_settings
 from goodall.core.runner import Command, CommandResult, Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.setup import every_account_install, system_places
+from goodall.setup import every_account_install, system_places, update_check
 from goodall.surfaces import menu_bar_icon
 
 ADMINISTRATOR_COMMAND = "scripts/install-for-every-account.sh"
@@ -90,9 +90,12 @@ def active_work_block_now(now: datetime) -> RunningWorkBlock | None:
 Clock = Callable[[], datetime]
 
 
-def run_update(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) -> int:
-    """Run `goodall update` and return its exit code."""
+def run_update(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool, check_only: bool = False) -> int:
+    """Run `goodall update` and return its exit code. With `check_only`, only say whether a newer version exists."""
     old_version = installed_version()
+    if check_only:
+        clone = every_account_install.folder_goodall_was_installed_from()
+        return update_check.run_check(terminal, runner, clone, old_version, clock(), as_json)
     if running_from_every_account_install():
         report = UpdateReport("administrator_needed", old_version, None, administrator_message())
         return show_report(terminal, report, as_json)

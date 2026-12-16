@@ -1,0 +1,151 @@
+"""Tests for `goodall update --check` (goodall-oxkk.3), driven through `cli.main` with the fake runner."""
+
+import io
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from goodall.command_line import cli
+from goodall.core import exit_codes
+from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
+from goodall.core.runner import Command, CommandOutcome
+from goodall.core.terminal import Terminal
+from goodall.setup import every_account_install, update_check, update_command
+
+NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+LISTING = "aaa\trefs/tags/v0.9.0\nbbb\trefs/tags/v0.10.0\nccc\trefs/tags/v0.10.0^{}\nddd\trefs/tags/not-a-release\n"
+
+
+@dataclass
+class Setup:
+    runner: FakeRunner
+    config: Path
+    ls_remote_calls: list[Command]
+    origin: list[str]
+    tags: list[ScriptedAnswer]
+
+
+@pytest.fixture
+def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
+    config = tmp_path / "config"
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(config))
+    monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: tmp_path / "clone")
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.1.0")
+    ls_remote_calls: list[Command] = []
+    origin = ["git@github.com:lukert33/goodall.git"]
+    tags = [ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=0, standard_output=LISTING)]
+    runner = FakeRunner(real_programs=[])
+
+    def respond(command: Command) -> ScriptedAnswer:
+        if "ls-remote" in command.arguments:
+            ls_remote_calls.append(command)
+            return tags[0]
+        return ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=0, standard_output=origin[0] + "\n")
+
+    runner.answer_with("git", respond)
+    return Setup(runner, config, ls_remote_calls, origin, tags)
+
+
+def check(setup: Setup, *extra: str) -> tuple[int, str, str]:
+    out = io.StringIO()
+    err = io.StringIO()
+    code = cli.main(["update", "--check", *extra], terminal=Terminal(out, err), runner=setup.runner, clock=lambda: NOW)
+    return code, out.getvalue(), err.getvalue()
+
+
+def test_check_asks_without_a_prompt_or_credentials_and_with_a_short_timeout(setup: Setup) -> None:
+    check(setup)
+
+    command = setup.ls_remote_calls[0]
+    assert command.extra_environment["GIT_TERMINAL_PROMPT"] == "0"
+    assert "credential.helper=" in command.arguments
+    assert "https://github.com/lukert33/goodall.git" in command.arguments
+    assert command.timeout_seconds <= 30
+
+
+def test_check_compares_the_newest_tag_by_version_number_and_writes_the_answer(setup: Setup) -> None:
+    code, out, _ = check(setup, "--json")
+
+    assert code == exit_codes.SUCCESS
+    document = json.loads(out)
+    assert document["outcome"] == "checked"
+    assert document["newest_version"] == "0.10.0"
+    assert document["installed_version"] == "0.1.0"
+    assert document["update_available"] is True
+    written = json.loads((setup.config / update_check.ANSWER_FILE_NAME).read_text())
+    assert written["newest_version"] == "0.10.0"
+    assert written["checked_at"] == NOW.isoformat()
+    assert not list(setup.config.glob("*.tmp"))
+
+
+def test_check_says_goodall_is_up_to_date_when_the_installed_version_is_newest(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.10.0")
+
+    code, out, _ = check(setup)
+
+    assert code == exit_codes.SUCCESS
+    assert "newest version" in out
+
+
+def test_check_names_the_newer_version_and_the_command_in_text(setup: Setup) -> None:
+    _, out, _ = check(setup)
+
+    assert "0.10.0" in out
+    assert "goodall update" in out
+
+
+def test_check_offline_exits_zero_says_so_and_keeps_the_last_answer(setup: Setup) -> None:
+    check(setup)
+    before = (setup.config / update_check.ANSWER_FILE_NAME).read_text()
+    setup.tags[0] = ScriptedAnswer(outcome=CommandOutcome.TIMED_OUT)
+
+    code, out, _ = check(setup)
+
+    assert code == exit_codes.SUCCESS
+    assert "could not look" in out
+    assert "0.10.0" in out
+    assert (setup.config / update_check.ANSWER_FILE_NAME).read_text() == before
+
+
+def test_check_offline_json_has_its_own_outcome(setup: Setup) -> None:
+    setup.tags[0] = ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=128, standard_error="no network")
+
+    code, out, _ = check(setup, "--json")
+
+    assert code == exit_codes.SUCCESS
+    assert json.loads(out)["outcome"] == "could_not_check"
+    assert not (setup.config / update_check.ANSWER_FILE_NAME).exists()
+
+
+def test_check_makes_no_request_for_a_fork(setup: Setup) -> None:
+    setup.origin[0] = "https://github.com/someone-else/goodall.git"
+
+    code, out, _ = check(setup, "--json")
+
+    assert code == exit_codes.SUCCESS
+    assert json.loads(out)["outcome"] == "not_asked"
+    assert setup.ls_remote_calls == []
+    assert not (setup.config / update_check.ANSWER_FILE_NAME).exists()
+
+
+def test_check_makes_no_request_when_the_clone_is_gone(setup: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: None)
+
+    code, out, _ = check(setup, "--json")
+
+    assert code == exit_codes.SUCCESS
+    assert json.loads(out)["outcome"] == "not_asked"
+    assert setup.ls_remote_calls == []
+
+
+def test_check_installs_nothing(setup: Setup) -> None:
+    check(setup)
+
+    for call in setup.runner.calls:
+        assert call.arguments[0] == "git"
+        assert "ls-remote" in call.arguments or "get-url" in call.arguments
