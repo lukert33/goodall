@@ -13,6 +13,7 @@ from pathlib import Path
 
 from antigravity_history import created_at_text, logs_folder, write_lines
 from goodall.attribution import session_words
+from goodall.attribution.transcript_lines import read_numbered_records
 from work_block_account import PROJECT_FOLDER, PROMPT_TEXT, REPLY_TEXT, SESSION_ID, claude_timestamp, transcript_lines
 
 FIRST_AT = datetime(2026, 12, 7, 9, 30, 0, tzinfo=UTC)
@@ -363,3 +364,77 @@ def test_what_a_person_types_after_a_slash_command_is_given_and_its_expansion_an
     ]
     assert "Made-up skill text" not in repr(words)
     assert "Made-up command output" not in repr(words)
+
+
+# The one chooser of what is given, shared with the Scout export (goodall-4ev6.11.7)
+
+
+def test_the_parts_given_of_each_line_are_the_ones_the_session_words_give(tmp_path: Path) -> None:
+    lines = transcript_lines(FIRST_AT, SESSION_ID, PROMPT_TEXT, REPLY_TEXT)
+    queued: dict[str, object] = {
+        "type": "attachment",
+        "uuid": "q-8",
+        "sessionId": SESSION_ID,
+        "timestamp": claude_timestamp(FIRST_AT + timedelta(minutes=2)),
+        "attachment": {
+            "type": "queued_command",
+            "commandMode": "prompt",
+            "origin": {"kind": "human"},
+            "prompt": "A made-up queued prompt.",
+        },
+    }
+    review = (
+        "<command-message>review is running…</command-message>\n"
+        "<command-name>/review</command-name>\n"
+        "<command-args>the made-up login page</command-args>"
+    )
+    sidechain = {
+        "type": "assistant",
+        "uuid": "a-10",
+        "sessionId": SESSION_ID,
+        "isSidechain": True,
+        "timestamp": claude_timestamp(FIRST_AT + timedelta(minutes=4)),
+        "message": {"role": "assistant", "model": "example-model", "content": [{"type": "text", "text": "Sub."}]},
+    }
+    lines.extend([queued, user_line(300, review), sidechain])
+    transcript = write_claude_session(tmp_path / "projects", lines)
+    records = read_numbered_records(transcript)
+
+    parts = session_words.given_parts_of_claude_transcript(transcript, records)
+
+    found = []
+    for part in parts:
+        found.append((part.line_number, part.turn_kind, part.entry_kind, part.content_block))
+    assert found == [
+        (1, "prompt", "typed_prompt", None),
+        (7, "reply", "message_text", 0),
+        (8, "prompt", "queued_prompt", None),
+        (9, "prompt", "slash_command", None),
+    ]
+    # The same choice the session words make: one prompt or reply for each part.
+    words = session_words.words_of_claude_session(transcript)
+    given_turns = [turn for turn in words.turns if turn.kind != "tool_call"]
+    assert len(given_turns) == len(parts)
+
+
+def test_a_line_another_session_wrote_is_given_when_read_as_that_sessions_own(tmp_path: Path) -> None:
+    # A continued session's transcript begins with copies of its parent's
+    # lines, each naming the parent. Read as the child's, they are copies and
+    # not given; read alone as the parent's, they are its prompt and reply.
+    parent = "parent-session"
+    lines = transcript_lines(FIRST_AT, parent, PROMPT_TEXT, REPLY_TEXT)
+    lines.append(user_line(100, "A made-up prompt of the child's own."))
+    transcript = write_claude_session(tmp_path / "projects", lines)
+    records = read_numbered_records(transcript)
+
+    as_the_childs = session_words.given_parts_of_claude_transcript(transcript, records)
+    parents_records = []
+    for number, record in records:
+        if isinstance(record, dict) and record.get("sessionId") == parent:
+            parents_records.append((number, record))
+    as_the_parents = session_words.given_parts_of_claude_transcript(
+        transcript.parent / f"{parent}.jsonl", parents_records
+    )
+
+    assert [part.line_number for part in as_the_childs] == [8]
+    assert [part.line_number for part in as_the_parents] == [1, 7]
