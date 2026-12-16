@@ -73,18 +73,32 @@ def read_last_answer() -> dict[str, object] | None:
     return loaded
 
 
-def write_answer(answer: dict[str, object]) -> None:
-    """Replace the answer file whole. A folder that cannot be written is not worth failing the check for."""
+def write_answer(answer: dict[str, object]) -> bool:
+    """Replace the answer file whole; False when it could not be written.
+
+    A folder that cannot be written does not fail the check: the answer was still given, so the caller warns.
+    """
     file = answer_file()
     if file is None:
-        return
+        return False
     temporary_file = file.with_name(file.name + ".tmp")
     try:
         file.parent.mkdir(parents=True, exist_ok=True)
         temporary_file.write_text(json.dumps(answer, indent=2) + "\n")
         os.replace(temporary_file, file)
     except OSError:
-        return
+        return False
+    return True
+
+
+def show_when(moment: object) -> str:
+    """A saved timestamp as a person reads it, in local time like `2026-12-16 12:00`; the raw text if unreadable."""
+    if isinstance(moment, str):
+        try:
+            return datetime.fromisoformat(moment).astimezone().strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            return moment
+    return str(moment)
 
 
 def version_numbers(version: str, pattern: re.Pattern[str]) -> tuple[int, int, int] | None:
@@ -121,7 +135,14 @@ def origin_address(runner: Runner, clone: Path) -> str:
 
 
 def ask_for_tags(runner: Runner) -> str | None:
-    """The listing of goodall's tags, or None when the request failed for any reason."""
+    """The listing of goodall's tags, or None when the request failed for any reason.
+
+    Trap: a person's git settings may rewrite addresses (`url.<ssh address>.insteadOf = https://github.com/` is
+    common), which would send this request over SSH with their key, and ADR 0011 says it carries no account and no
+    credential. So the user and system settings are switched off, and the request runs in `/`, outside any
+    repository, so a repository's own settings cannot rewrite it either. Cost: a person who reaches the internet only
+    through a proxy set in their git settings gets the quiet "could not look" answer.
+    """
     result = runner.run(
         Command(
             [
@@ -136,7 +157,12 @@ def ask_for_tags(runner: Runner) -> str | None:
             ],
             timeout_seconds=LS_REMOTE_TIMEOUT_SECONDS,
             removed_environment_prefixes=["GIT_", "SSH_ASKPASS"],
-            extra_environment={"GIT_TERMINAL_PROMPT": "0"},
+            extra_environment={
+                "GIT_TERMINAL_PROMPT": "0",
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+            },
+            working_directory=Path("/"),
         )
     )
     return result.standard_output if result.succeeded else None
@@ -164,14 +190,25 @@ def run_check(
         "newest_version": newest,
         "update_available": update_available,
     }
-    write_answer(answer)
+    written = write_answer(answer)
+    if not written:
+        terminal.show_warnings([answer_not_kept_warning()])
     if as_json:
         terminal.write_json({"outcome": "checked", **answer})
     elif update_available:
-        terminal.show_paragraph(f"goodall {newest} is out, and you have {installed}. Run goodall update to install it.")
+        terminal.show_paragraph(f"Goodall {newest} is out, and you have {installed}. Run goodall update to install it.")
     else:
-        terminal.show_paragraph(f"goodall {installed} is the newest version.")
+        terminal.show_paragraph(f"Goodall {installed} is the newest version.")
     return exit_codes.SUCCESS
+
+
+def answer_not_kept_warning() -> Failure:
+    return Failure(
+        kind="update_answer_not_kept",
+        what_happened="Goodall could not save this answer in a file, so the menu bar will not show it.",
+        why="The folder that holds goodall's local settings could not be written.",
+        what_to_do_next="Check that you can write to that folder (GOODALL_CONFIG_DIR, normally ~/.config/goodall).",
+    )
 
 
 def show_not_asked(terminal: Terminal, installed: str, as_json: bool) -> int:
@@ -201,10 +238,10 @@ def show_could_not_check(terminal: Terminal, installed: str, as_json: bool) -> i
         terminal.write_json(document)
         return exit_codes.SUCCESS
     terminal.show_paragraph(
-        "goodall could not look for a newer version. Nothing was changed. Try again when you are online."
+        "Goodall could not look for a newer version. Nothing was changed. Try again when you are online."
     )
     if last is not None:
         terminal.show_paragraph(
-            f"The last check, at {last.get('checked_at')}, found goodall {last.get('newest_version')}."
+            f"The last check, at {show_when(last.get('checked_at'))}, found Goodall {last.get('newest_version')}."
         )
     return exit_codes.SUCCESS
