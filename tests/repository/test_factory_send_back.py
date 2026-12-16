@@ -252,6 +252,27 @@ def test_the_session_is_told_to_change_the_same_branch_and_reply_to_each_comment
     assert workspace.git("rev-parse", "HEAD", folder=worktree) == workspace.git("rev-parse", "origin/main")
 
 
+def test_a_sent_back_issue_with_no_attempt_count_leaves_the_first_worktree_alone(
+    workspace: FactoryWorkspace,
+) -> None:
+    # goodall-r0ts: an issue whose attempt count was cleared (an unparked issue, or one first taken by
+    # hand) came back with its first worktree still on this Mac, so `take` asked for that same name.
+    workspace.update_issue("goodall-aaa", metadata={"factory_feedback_seen_at": SEEN})
+    first_worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa"
+    workspace.git("worktree", "add", "-b", "factory/goodall-aaa", str(first_worktree), "origin/main")
+    (first_worktree / "unpushed.txt").write_text("Work the first attempt never pushed.\n")
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    workspace.factory("tick")
+
+    steps = take_it(workspace).stdout
+
+    second_worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa-2"
+    assert str(second_worktree) in steps
+    assert workspace.git("branch", "--show-current", folder=second_worktree) == "factory/goodall-aaa-2"
+    assert (first_worktree / "unpushed.txt").read_text() == "Work the first attempt never pushed.\n"
+    assert workspace.git("branch", "--show-current", folder=first_worktree) == "factory/goodall-aaa"
+
+
 def test_while_peer_reviews_are_paused_a_sent_back_seat_is_not_told_to_ask_for_reviews(
     workspace: FactoryWorkspace,
 ) -> None:
