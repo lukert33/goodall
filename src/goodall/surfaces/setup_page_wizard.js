@@ -203,7 +203,7 @@ function foundScreen() {
   }
   html += problemLine("history.folders");
   if (activity !== null && !activity.left_out) {
-    html += '<p class="range-total"><strong>' + countOf(counts.total, "step", "steps") + " and " + durationForPeople(activity.at_the_keyboard_seconds) +
+    html += '<p class="range-total"><strong>' + countOf(counts.total, "step", "steps") + " and " + durationInWords(activity.at_the_keyboard_seconds) +
       " of your own activity during your work blocks go in the export.</strong> For each step: when it happened, what kind of step it was, and which tool. " +
       "For your own activity: the application and the times. No prompts, replies, commands or window titles.</p>";
   } else {

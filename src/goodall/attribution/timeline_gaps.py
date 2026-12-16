@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from goodall.attribution.timeline_entries import SOURCE_CLAUDE, SOURCE_CODEX, TimelineEntry
+from goodall.core.durations import counted
 from goodall.core.terminal import Failure
 
 # The ActivityWatch kind for an application in front (goodall.attribution.activitywatch,
@@ -215,13 +216,6 @@ def describe_time(duration: timedelta) -> str:
     if minutes == 0:
         return counted(hours, "hour")
     return f"{counted(hours, 'hour')} and {counted(minutes, 'minute')}"
-
-
-def counted(count: int, unit: str) -> str:
-    """A count with its unit, made plural unless the count is one: `1 hour`, `5 minutes`."""
-    if count == 1:
-        return f"1 {unit}"
-    return f"{count} {unit}s"
 
 
 def capitalized(text: str) -> str:

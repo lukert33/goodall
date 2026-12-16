@@ -182,9 +182,8 @@ def test_review_says_what_goes_and_what_stays_of_the_activity(tmp_path: Path) ->
     html = page_after(tmp_path, WITH_ACTIVITY, on_screen("review"))
 
     goes, stays = html.split("Excluded from the export")
-    assert (
-        "Your own activity from ActivityWatch during your work blocks: 5 h 10 min in 3 applications and others" in goes
-    )
+    activity_line = "Your own activity from ActivityWatch during your work blocks: "
+    assert activity_line + "5 hours and 10 minutes in 3 applications and others" in goes
     assert "Window titles and web addresses from ActivityWatch" in stays
 
 
@@ -224,3 +223,11 @@ def test_the_answers_file_says_whether_the_activity_goes_only_when_there_is_some
     assert "[activity]\ninclude = false" in left_out
     assert "[activity]" not in none_in_the_days
     assert "[activity]" not in without
+
+
+def test_the_sentence_under_the_list_writes_the_time_out_while_the_card_keeps_the_short_form(tmp_path: Path) -> None:
+    """The sentence says "5 hours and 10 minutes"; the card's label above it says "5 h 10 min" (goodall-naov)."""
+    html = page_after(tmp_path, WITH_ACTIVITY, on_screen("found"))
+
+    assert "5 hours and 10 minutes of your own activity during your work blocks go in the export." in html
+    assert "<strong>5 h 10 min</strong> at the keyboard" in html
