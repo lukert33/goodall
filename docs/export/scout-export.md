@@ -38,6 +38,9 @@ It needs the optional `scout` extra (inspect-ai and inspect-scout, see
 DEPENDENCIES.md). Without it the command says how to install it, and nothing
 else in goodall is affected.
 
+`sample-export.md` describes a sample of this export, redacted and not,
+and of the metadata export, built from a made-up eval.
+
 ## Where it goes
 
 `<log directory>/exports/scout` unless `--output` names another folder; with
