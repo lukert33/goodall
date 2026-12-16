@@ -41,7 +41,12 @@ Decisions a reader would otherwise reverse-engineer:
 - This is the first module in analysis/ to import surfaces/, for the page;
   tests/repository/test_layout.py allows it.
 - Words go to standard output through the terminal module's write_bytes,
-  so what is printed is exactly what was measured against the limit.
+  so what is printed is exactly what was measured against the limit. The
+  page is handed a terminal whose output is standard error, so its waiting
+  reminders never land among the words or inside the JSON.
+- What could not be read while finding sessions is counted, not listed:
+  those problems name files of any project, ticked or not. The problems of
+  the sessions approved, and of goodall's own records, are listed.
 """
 
 import os
@@ -84,6 +89,8 @@ NOT_IN_A_REPOSITORY = "sessions goodall could not place in a project"
 GOODALL_STARTED = "sessions goodall started itself"
 ASKING_SESSION = "the session that asked"
 OUTSIDE_THE_DAYS = "turns outside the chosen days"
+NOT_READ_WHILE_FINDING = "files goodall could not read while finding sessions"
+CODEX_NOT_FOUND = "Codex threads whose folder goodall could not find"
 
 PROBE_FILE_NAME = ".goodall-insights-probe"
 
@@ -144,6 +151,8 @@ def give_words(
     selection, first_day, last_day = chosen_days(request)
     settings = eval_settings()
     log_directory = settings.log_directory.path
+    if not log_directory.is_dir():
+        raise Stop(log_directory_missing_failure(log_directory))
     if read_marker(log_directory) is not None:
         raise Stop(work_block_running_failure())
     check_not_sandboxed(log_directory)
@@ -163,6 +172,8 @@ def give_words(
         GOODALL_STARTED: inventory.goodall_started_session_count + inventory.codex_goodall_started_thread_count,
         ASKING_SESSION: 0,
         OUTSIDE_THE_DAYS: 0,
+        NOT_READ_WHILE_FINDING: len(inventory.problems),
+        CODEX_NOT_FOUND: 0,
     }
     found = sessions_found(inventory, asking, left_out)
     if not found:
@@ -171,7 +182,8 @@ def give_words(
     if not approval_request.projects:
         raise Stop(only_antigravity_failure())
 
-    answer = insights_approval_page.ask(terminal, runner, approval_request, request.wait_minutes)
+    page_terminal = Terminal(terminal.standard_error, terminal.standard_error)
+    answer = insights_approval_page.ask(page_terminal, runner, approval_request, request.wait_minutes)
     if answer.outcome == "cancelled":
         raise Stop(cancelled_failure(), exit_codes.SUCCESS, "cancelled")
     if answer.outcome == "page_not_opened":
@@ -187,7 +199,7 @@ def give_words(
             continue
         approved.append(session)
     redactor = Redactor(term_list_of(settings))
-    problems = list(settings_problems) + list(inventory.problems)
+    problems = list(settings_problems)
     to_give = []
     for session in approved:
         words = session.read_words()
@@ -216,6 +228,8 @@ def give_words(
     if request.as_json:
         render = insights_words.json_text_of
     fitted = insights_words.cut_to_fit(whole, insights_words.limit_for(asking.source), render)
+    if not fitted.sessions:
+        raise Stop(nothing_fits_failure())
 
     given_pairs = []
     for given_session in fitted.sessions:
@@ -224,7 +238,7 @@ def give_words(
         record_sessions_given(log_directory, given_pairs, clock())
     except OSError as error:
         raise Stop(record_not_written_failure(sessions_given_file(log_directory), error)) from error
-    terminal.write_bytes(render(fitted).encode("utf-8"))
+    terminal.write_bytes(insights_words.as_utf8(render(fitted)))
     return exit_codes.SUCCESS
 
 
@@ -274,7 +288,7 @@ def check_not_sandboxed(log_directory: Path) -> None:
             raise Stop(sandboxed_failure(f"could not read {as_written_for_people(place)}")) from None
     probe = log_directory / "insights" / PROBE_FILE_NAME
     try:
-        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.parent.mkdir(exist_ok=True)
         probe.write_bytes(b"")
         probe.unlink()
     except OSError:
@@ -310,6 +324,7 @@ def sessions_found(inventory: Inventory, asking: AskingApp, left_out: dict[str, 
     for thread_history in inventory.codex_repositories:
         for thread in thread_history.threads:
             if thread.folder is None:
+                left_out[CODEX_NOT_FOUND] += 1
                 continue
             project = project_of(thread.repository)
             found.append(SessionFound(CODEX_APP, thread.id, project, reader_of_codex(thread.folder, thread.id)))
@@ -384,6 +399,24 @@ def show_stop(terminal: Terminal, request: InsightsRequest, stop: Stop) -> None:
         terminal.show_paragraph(stop.failure.what_to_do_next)
         return
     terminal.show_failure(stop.failure)
+
+
+def log_directory_missing_failure(log_directory: Path) -> Failure:
+    return Failure(
+        kind="insights_log_directory_missing",
+        what_happened=f"The log directory, {log_directory}, is not there, so no words were given.",
+        why="Goodall keeps its list of which sessions' words it gave in the log directory.",
+        what_to_do_next="Connect the drive that holds it, or check it with goodall doctor, then ask again.",
+    )
+
+
+def nothing_fits_failure() -> Failure:
+    return Failure(
+        kind="insights_nothing_fits",
+        what_happened="Nothing fit in what goodall gives at once, so no words were given.",
+        why="The notes on what was left out alone were larger than the limit.",
+        what_to_do_next="Run goodall insights again for fewer days.",
+    )
 
 
 def days_missing_failure() -> Failure:

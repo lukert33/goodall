@@ -482,3 +482,34 @@ def write_claude_session(history: SyntheticHistory, prompt: str) -> None:
     writer.typed_prompt(prompt)
     writer.reply("I read the example.")
     writer.write(history.projects_folder / encoded_project_folder_name(cwd) / f"{session_id}.jsonl")
+
+
+def test_what_the_page_says_while_waiting_stays_out_of_the_json_on_standard_output(
+    history: SyntheticHistory, log_directory: Path, person: PersonOnThePage
+) -> None:
+    def remind_then_approve(
+        terminal: Terminal, runner: object, request: ApprovalRequest, minutes: int
+    ) -> ApprovalAnswer:
+        terminal.show_paragraph("Still waiting for your answer on the page goodall opened.")
+        return PersonOnThePage().ask(terminal, runner, request, minutes)
+
+    insights_approval_page.ask = remind_then_approve  # type: ignore[assignment]
+
+    exit_code, output, everything = run_insights([*WHOLE_HISTORY, "--json"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert json.loads(output)["outcome"] == "given"
+    assert "Still waiting" in everything
+
+
+def test_a_log_directory_that_is_not_there_is_said_and_not_made(
+    history: SyntheticHistory, log_directory: Path, person: PersonOnThePage
+) -> None:
+    log_directory.rmdir()
+
+    exit_code, _, output = run_insights(WHOLE_HISTORY)
+
+    assert exit_code == exit_codes.ERROR
+    assert "log directory" in output
+    assert not log_directory.exists()
+    assert person.requests == []

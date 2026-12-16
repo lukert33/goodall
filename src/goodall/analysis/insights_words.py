@@ -17,15 +17,21 @@ seat took for the owner on goodall-4ev6.12):
   whole while the output still fits. The first that does not fit, and
   every older one, is left out, so what is given is always the most recent
   stretch of work. Only when the newest session alone does not fit are its
-  own turns given newest first, as many as fit.
+  own turns given newest first, as many as fit; and when its newest turn
+  alone does not fit, the beginning of that turn is given, marked where it
+  was cut (TURN_CUT_MARK), so a request never gives nothing for size.
 - The limit is measured on what is printed, the notice of what was cut
   included: characters for Claude Code, UTF-8 bytes otherwise (the spike's
-  Q2, docs/analysis/insights-command-spike.md). A notice that names more
-  sessions and days than fit names the first ones and counts the rest.
+  Q2, docs/analysis/insights-command-spike.md). Words come first: the cut
+  is decided with the notice naming nothing and listing no problem, and
+  only then are names and problems added, as many as still fit, the rest
+  counted. So the output never passes the limit, and a long list of what
+  was left out never takes the place of words.
 - Redaction is the export's one shared policy (goodall.export.redaction,
-  ADR 0017), run over every prompt, every reply and the project folder.
-  Session ids and tool names are not redacted: ids say what was given, and
-  tool names come from goodall's own list.
+  ADR 0017), run over every prompt, every reply, every tool name and the
+  project folder. Tool names are redacted because Antigravity's are written
+  as its steps give them, and an MCP tool's name may name its server.
+  Session ids are not: they say what was given.
 
 Standard library only.
 """
@@ -57,6 +63,9 @@ UTF8_BYTES = "bytes"
 CLAUDE_CODE_LIMIT_CHARACTERS = 25_000
 OTHER_LIMIT_BYTES = 8_000
 
+# Put in place of the rest of a turn too long to give whole.
+TURN_CUT_MARK = "[goodall cut the rest of this turn to fit]"
+
 # What each kind of turn is called in the text.
 TURN_NAMES = {TURN_PROMPT: "Prompt", TURN_REPLY: "Reply"}
 
@@ -80,7 +89,12 @@ def size_of(text: str, limit: Limit) -> int:
     """How big `text` is, counted the way `limit` counts."""
     if limit.unit == CHARACTERS:
         return len(text)
-    return len(text.encode("utf-8"))
+    return len(as_utf8(text))
+
+
+def as_utf8(text: str) -> bytes:
+    """`text` as UTF-8. A lone surrogate, which a damaged record can hold, becomes a question mark, not an error."""
+    return text.encode("utf-8", errors="replace")
 
 
 @dataclass
@@ -93,20 +107,20 @@ class SessionToGive:
     project: str | None
     turns: list[Turn]
 
-    def last_turn_at(self) -> date | None:
-        if not self.turns:
-            return None
-        return self.turns[-1].at.date()
-
 
 @dataclass(frozen=True)
 class CutInside:
-    """The one session whose own turns were cut: how many of its oldest turns were not given, and their days."""
+    """The one session whose own turns were cut: how many of its oldest turns were not given, and their days.
+
+    `turn_cut_short` is True when even its newest turn did not fit, and
+    only the beginning of that turn was given.
+    """
 
     app_family: str
     session_id: str
     turns_left_out: int
     days: tuple[date, ...]
+    turn_cut_short: bool = False
 
 
 @dataclass
@@ -114,7 +128,7 @@ class Cut:
     """What the limit left out: whole sessions, and the older turns of the newest session when it was cut.
 
     `names_shown` is how many sessions and days the notice names; None
-    names every one. It is lowered only when the notice itself would not fit.
+    names every one. The cut is decided with none named (module docstring).
     """
 
     limit: Limit
@@ -144,6 +158,7 @@ class InsightsWords:
     left_out: dict[str, int]
     problems: list[str]
     cut: Cut | None = None
+    problems_shown: int | None = None
 
 
 def local_day(turn: Turn) -> date:
@@ -167,10 +182,13 @@ def redacted(session: SessionToGive, redactor: Redactor) -> SessionToGive:
     """A copy of `session` with its project and every prompt and reply passed through the redaction policy."""
     turns = []
     for turn in session.turns:
-        if turn.text is None:
-            turns.append(turn)
-        else:
-            turns.append(replace(turn, text=redactor.redact_text(turn.text)))
+        text = None
+        if turn.text is not None:
+            text = redactor.redact_text(turn.text)
+        tool = None
+        if turn.tool is not None:
+            tool = redactor.redact_text(turn.tool)
+        turns.append(replace(turn, text=text, tool=tool))
     project = None
     if session.project is not None:
         project = redactor.redact_text(session.project)
@@ -195,37 +213,69 @@ def cut_to_fit(words: InsightsWords, limit: Limit, render: Callable[[InsightsWor
     """`words` with as many of its sessions, newest first, as fit `limit` once rendered by `render`.
 
     `words.sessions` must already be newest first. Returns the words to
-    print, with `cut` saying what was left out, or None when nothing was.
+    print, with `cut` saying what was left out, or None when nothing was,
+    and as many problems and left-out names shown as still fit.
     """
     every_session = words.sessions
     given: list[SessionToGive] = []
     for index, session in enumerate(every_session):
         trial = with_cut(words, [*given, session], every_session[index + 1 :], None, limit)
-        if not fits(render(trial), limit):
+        if not fits(render(terse(trial)), limit):
             break
         given.append(session)
     if len(given) == len(every_session):
-        return replace(words, cut=None)
-    if given:
-        return named_to_fit(with_cut(words, given, every_session[len(given) :], None, limit), limit, render)
-    return named_to_fit(cut_inside_newest(words, limit, render), limit, render)
+        decided = replace(words, cut=None)
+    elif given:
+        decided = with_cut(words, given, every_session[len(given) :], None, limit)
+    else:
+        decided = cut_inside_newest(words, limit, render)
+    return shown_to_fit(decided, limit, render)
+
+
+def terse(words: InsightsWords) -> InsightsWords:
+    """`words` with the notice naming nothing and no problem listed: how the cut is decided."""
+    cut = words.cut
+    if cut is not None:
+        cut = replace(cut, names_shown=0)
+    return replace(words, cut=cut, problems_shown=0)
 
 
 def cut_inside_newest(words: InsightsWords, limit: Limit, render: Callable[[InsightsWords], str]) -> InsightsWords:
-    """The newest session's own turns, newest first, as many as fit, and every other session left out."""
+    """The newest session's own turns, newest first, as many as fit, and every other session left out.
+
+    When not even its newest turn fits, the beginning of that turn is given,
+    as long as fits, followed by TURN_CUT_MARK.
+    """
     newest = words.sessions[0]
     older = words.sessions[1:]
     kept: list[Turn] = []
     for turn in reversed(newest.turns):
         trial_turns = [turn, *kept]
         trial = with_cut(words, [replace(newest, turns=trial_turns)], older, (newest, trial_turns), limit)
-        if not fits(render(trial), limit):
+        if not fits(render(terse(trial)), limit):
             break
         kept = trial_turns
-    given: list[SessionToGive] = []
     if kept:
-        given.append(replace(newest, turns=kept))
-    return with_cut(words, given, older, (newest, kept), limit)
+        return with_cut(words, [replace(newest, turns=kept)], older, (newest, kept), limit)
+
+    newest_turn = newest.turns[-1]
+    text = newest_turn.text or ""
+    shortest = 0
+    longest = len(text)
+    best: Turn | None = None
+    # The longest beginning of the turn that fits, found by halving: a longer beginning never fits better.
+    while shortest <= longest:
+        middle = (shortest + longest) // 2
+        cut_turn = replace(newest_turn, text=text[:middle] + " " + TURN_CUT_MARK)
+        trial = with_cut(words, [replace(newest, turns=[cut_turn])], older, (newest, [cut_turn]), limit, True)
+        if fits(render(terse(trial)), limit):
+            best = cut_turn
+            shortest = middle + 1
+        else:
+            longest = middle - 1
+    if best is None:
+        return with_cut(words, [], older, (newest, []), limit)
+    return with_cut(words, [replace(newest, turns=[best])], older, (newest, [best]), limit, turn_cut_short=True)
 
 
 def with_cut(
@@ -234,8 +284,14 @@ def with_cut(
     left_out: list[SessionToGive],
     newest_cut: tuple[SessionToGive, list[Turn]] | None,
     limit: Limit,
+    turn_cut_short: bool = False,
 ) -> InsightsWords:
-    """`words` giving `given`, with the cut notice for what is left out; no notice when nothing is."""
+    """`words` giving `given`, with the cut notice for what is left out; no notice when nothing is.
+
+    `newest_cut` is the newest session and the turns of it that are given,
+    when its own turns were cut; `turn_cut_short` says the newest of those
+    is only the beginning of that turn.
+    """
     cut_inside = None
     if newest_cut is not None:
         newest, kept = newest_cut
@@ -243,28 +299,54 @@ def with_cut(
         days = set()
         for turn in not_given:
             days.add(local_day(turn))
-        if not_given:
-            cut_inside = CutInside(newest.app_family, newest.session_id, len(not_given), tuple(sorted(days)))
+        if not_given or turn_cut_short:
+            cut_inside = CutInside(
+                newest.app_family, newest.session_id, len(not_given), tuple(sorted(days)), turn_cut_short
+            )
     if not left_out and cut_inside is None:
         return replace(words, sessions=given, cut=None)
     return replace(words, sessions=given, cut=Cut(limit, list(left_out), cut_inside))
 
 
-def named_to_fit(words: InsightsWords, limit: Limit, render: Callable[[InsightsWords], str]) -> InsightsWords:
-    """`words` with its notice naming fewer sessions and days, halving, until the output fits.
+def shown_to_fit(words: InsightsWords, limit: Limit, render: Callable[[InsightsWords], str]) -> InsightsWords:
+    """`words` naming as many left-out sessions and days, then problems, as fit with the words already chosen."""
+    shown = terse(words)
+    if shown.cut is not None and words.cut is not None:
+        name_count = max(len(words.cut.sessions_left_out), len(words.cut.days_left_out()))
+        cut = shown.cut
 
-    Only a cut of hundreds of sessions needs this: the notice alone is then
-    larger than the limit. The notice still counts every one.
-    """
-    if words.cut is None or fits(render(words), limit):
-        return words
-    names_shown = max(len(words.cut.sessions_left_out), len(words.cut.days_left_out()))
-    while names_shown > 0:
-        names_shown = names_shown // 2
-        trial = replace(words, cut=replace(words.cut, names_shown=names_shown))
-        if fits(render(trial), limit):
-            return trial
-    return replace(words, cut=replace(words.cut, names_shown=0))
+        def with_names(count: int | None) -> InsightsWords:
+            return replace(shown, cut=replace(cut, names_shown=count))
+
+        shown = with_names(most_that_fit(name_count, with_names, limit, render))
+    named = shown
+
+    def with_problems(count: int | None) -> InsightsWords:
+        return replace(named, problems_shown=count)
+
+    return with_problems(most_that_fit(len(words.problems), with_problems, limit, render))
+
+
+def most_that_fit(
+    total: int,
+    showing: Callable[[int | None], InsightsWords],
+    limit: Limit,
+    render: Callable[[InsightsWords], str],
+) -> int | None:
+    """None when all `total` fit; otherwise the most, found by halving, that fit. 0 is taken to fit, as the cut did."""
+    if fits(render(showing(None)), limit):
+        return None
+    shortest = 0
+    longest = total
+    best = 0
+    while shortest <= longest:
+        middle = (shortest + longest) // 2
+        if fits(render(showing(middle)), limit):
+            best = middle
+            shortest = middle + 1
+        else:
+            longest = middle - 1
+    return best
 
 
 def fits(text: str, limit: Limit) -> bool:
@@ -300,8 +382,18 @@ def text_of(words: InsightsWords) -> str:
     if words.problems:
         lines.append("")
         lines.append("## Not everything could be read")
-        lines.extend(words.problems)
+        shown = shown_up_to(words.problems, words.problems_shown)
+        lines.extend(shown)
+        if len(shown) < len(words.problems):
+            lines.append(f"And {count_of(len(words.problems) - len(shown), 'more problem')}, left out to fit.")
     return "\n".join(lines) + "\n"
+
+
+def shown_up_to(items: list[str], shown: int | None) -> list[str]:
+    """All of `items`, or the first `shown` of them."""
+    if shown is None:
+        return list(items)
+    return items[:shown]
 
 
 def turn_lines(turn: Turn) -> list[str]:
@@ -318,14 +410,16 @@ def cut_lines(cut: Cut | None) -> list[str]:
         return []
     lines = ["", "## Cut to fit"]
     lines.append(
-        f"Goodall gives at most {cut.limit.size:,} {cut.limit.unit} at a time, so it gave the newest sessions "
-        "and left out the older ones."
+        f"Goodall gives at most {cut.limit.size:,} {cut.limit.unit} at a time, so it gave the newest words and "
+        "left out older ones."
     )
     if cut.cut_inside is not None:
         lines.append(
             f"Session {cut.cut_inside.session_id} alone was larger than that, so only its newest turns were "
             f"given. Older turns left out: {cut.cut_inside.turns_left_out}."
         )
+        if cut.cut_inside.turn_cut_short:
+            lines.append(f"Its newest turn alone was larger still, so it ends at {TURN_CUT_MARK}.")
     if cut.sessions_left_out:
         names = []
         for left_out in cut.sessions_left_out:
@@ -404,7 +498,8 @@ def document_of(words: InsightsWords) -> dict[str, object]:
         "sessions": sessions,
         "left_out": dict(words.left_out),
         "cut": cut_document(words.cut),
-        "problems": list(words.problems),
+        "problems": shown_up_to(words.problems, words.problems_shown),
+        "problems_not_shown": len(words.problems) - len(shown_up_to(words.problems, words.problems_shown)),
         "redaction_policy_version": REDACTION_POLICY_VERSION,
         "session_words_rules_version": SESSION_WORDS_RULES_VERSION,
     }
@@ -426,6 +521,7 @@ def cut_document(cut: Cut | None) -> dict[str, object] | None:
             "app_family": cut.cut_inside.app_family,
             "session_id": cut.cut_inside.session_id,
             "turns_left_out": cut.cut_inside.turns_left_out,
+            "turn_cut_short": cut.cut_inside.turn_cut_short,
         }
     shown = cut.names_shown
     return {

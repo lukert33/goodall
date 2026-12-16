@@ -19,7 +19,8 @@ Each of these ends the command before any page opens, with nothing given:
    the days.
 2. An eval must be set up on this account (exit 1): the list of sessions
    given is kept in its log directory. The message says to run
-   `goodall onboard`.
+   `goodall onboard`. A log directory that is not there (a drive not
+   connected) refuses too, and goodall does not make it.
 3. No work block may be running (exit 1). Any marker refuses, a damaged
    one too.
 4. The sandbox probe (exit 1). Each agent app folder that is there
@@ -41,7 +42,9 @@ with `~` for the home folder. A session goodall could not place in a
 repository is not offered, and is counted under "left out".
 
 - **Approve**: what stayed ticked is given. Antigravity only when every
-  project stayed ticked.
+  project stayed ticked. `--repo` and `--exclude` narrow the projects, but
+  not Antigravity, which records none: its conversations are listed on the
+  page all the same, for the person to untick.
 - **Cancel**: nothing is given, exit 0.
 - **No answer** within `--wait-minutes` (1 to 60, 60 by default): nothing
   is given, exit 1.
@@ -59,9 +62,11 @@ are prompts and replies is decided by the session words rules
 always left out.
 
 The export's redaction policy (`docs/export/redaction-rules.md`) runs over
-every prompt, every reply and every project folder, with the term list in
-the record repo when there is one. A term list that is there and cannot be
-read stops the command. Session ids and tool names are not redacted.
+every prompt, every reply, every tool name and every project folder, with
+the term list in the record repo when there is one. A term list that is
+there and cannot be read stops the command. Tool names are redacted because
+Antigravity's are written as its steps give them, and an MCP tool's name
+may name its server. Session ids are not redacted.
 
 ## The size limit
 
@@ -74,10 +79,18 @@ JSON.
 Sessions go newest first, by their last turn given, each whole while the
 output still fits. The first that does not fit and every older one are
 left out. When the newest session alone does not fit, its own turns are
-given newest first, as many as fit, and a turn is never cut in two. The
-output then names each session and each day left out, and says the person
-can ask again for fewer days. A notice too long to fit names the first
-ones and counts the rest.
+given newest first, as many as fit. When even its newest turn does not
+fit, the beginning of that turn is given, ending at
+`[goodall cut the rest of this turn to fit]`, so a request is never
+refused for size. The output then names each session and each day left
+out, and says the person can ask again for fewer days.
+
+Words come first. The cut is decided as if the notice named nothing and no
+problem were listed; then as many names, and then problems, are added as
+still fit, and the rest are counted. The output never passes the limit.
+
+While the page waits, its reminders go to standard error, so they never
+land among the words or inside the JSON.
 
 ## The record of what was given
 
@@ -106,7 +119,10 @@ they were redacted; for each session a heading
 line `### Prompt, 2026-12-01 09:01` (or `Reply`) followed by its words, or
 `### Tool call, 2026-12-01 09:02: Edit`; then `## Cut to fit` when
 anything was cut, `## Left out` with counts by reason, and
-`## Not everything could be read` with any problem.
+`## Not everything could be read` with the problems met reading the
+approved sessions and goodall's own records. Files that could not be read
+while finding sessions are only counted under `## Left out`, since they
+may belong to a project the person unticked.
 
 ## The JSON
 
@@ -133,6 +149,7 @@ With `--json`, one document. When words are given:
   "left_out": {"sessions goodall could not place in a project": 2, "turns outside the chosen days": 4},
   "cut": null,
   "problems": [],
+  "problems_not_shown": 0,
   "redaction_policy_version": "0",
   "session_words_rules_version": 2
 }
@@ -143,7 +160,11 @@ With `--json`, one document. When words are given:
 - `left_out` counts by reason, as the text's `## Left out` does; its keys
   are words for a person and may grow.
 - `cut` is null when nothing was cut, and otherwise
-  `{"limit", "unit" ("characters" or "bytes"), "sessions_left_out": [{"app_family", "session_id"}], "sessions_left_out_count", "days_left_out": ["YYYY-MM-DD"], "days_left_out_count", "cut_inside": null or {"app_family", "session_id", "turns_left_out"}}`.
+  `{"limit", "unit" ("characters" or "bytes"), "sessions_left_out": [{"app_family", "session_id"}], "sessions_left_out_count", "days_left_out": ["YYYY-MM-DD"], "days_left_out_count", "cut_inside": null or {"app_family", "session_id", "turns_left_out", "turn_cut_short"}}`.
+  The two lists may be shorter than their counts when naming every one
+  would not fit.
+- `problems` may be shorter than all the problems met when listing every
+  one would not fit; `problems_not_shown` says how many were left out.
 
 When nothing is given, the document is
 `{"insights_version": 1, "outcome": ..., "failures": [...]}`, with

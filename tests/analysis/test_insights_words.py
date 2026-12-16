@@ -181,6 +181,7 @@ def test_the_json_document_has_the_promised_keys() -> None:
         "left_out",
         "cut",
         "problems",
+        "problems_not_shown",
         "redaction_policy_version",
         "session_words_rules_version",
     }
@@ -192,3 +193,62 @@ def test_the_json_document_has_the_promised_keys() -> None:
     assert set(given) == {"app_family", "session_id", "project", "turns"}
     assert set(given["turns"][0]) == {"at", "kind", "text", "tool"}
     assert given["turns"][0]["at"] == "2026-12-01T00:00:00Z"
+
+
+def many_sessions(count: int) -> list[SessionToGive]:
+    sessions = []
+    for number in range(count):
+        sessions.append(session(f"{number:08d}-0000-4000-8000-000000000000", 1 + number % 7, words=2))
+    return sessions
+
+
+def test_hundreds_of_sessions_still_give_the_newest_and_count_the_rest_within_the_limit() -> None:
+    limit = Limit(8000, UTF8_BYTES)
+
+    fitted = cut_to_fit(empty_words(many_sessions(400)), limit, text_of)
+
+    assert len(fitted.sessions) > 0
+    assert size_of(text_of(fitted), limit) <= limit.size
+    assert fitted.cut is not None
+    assert f"Sessions left out ({400 - len(fitted.sessions)})" in text_of(fitted)
+
+
+def test_many_problems_never_push_the_output_past_the_limit() -> None:
+    limit = Limit(8000, UTF8_BYTES)
+    words = empty_words([session("only", 1)])
+    for number in range(200):
+        words.problems.append(f"The made-up transcript number {number} could not be read for an example reason.")
+
+    for render in (text_of, insights_words.json_text_of):
+        fitted = cut_to_fit(words, limit, render)
+        assert size_of(render(fitted), limit) <= limit.size
+        assert [given.session_id for given in fitted.sessions] == ["only"]
+
+
+def test_a_newest_turn_larger_than_the_limit_gives_its_beginning_and_says_it_was_cut() -> None:
+    huge = SessionToGive("claude", "Claude Code", "huge", None, [Turn(DAY_ONE, TURN_PROMPT, text="word " * 3000)])
+    limit = Limit(8000, UTF8_BYTES)
+
+    fitted = cut_to_fit(empty_words([huge, session("older", 1)]), limit, text_of)
+    text = text_of(fitted)
+
+    assert len(fitted.sessions) == 1
+    given_text = fitted.sessions[0].turns[0].text
+    assert given_text is not None and given_text.startswith("word word")
+    assert insights_words.TURN_CUT_MARK in given_text
+    assert size_of(text, limit) <= limit.size
+    assert "older" in text
+
+
+def test_tool_names_pass_through_redaction_too() -> None:
+    to_give = SessionToGive(
+        "antigravity", "Antigravity", "s1", None, [Turn(DAY_ONE, TURN_TOOL_CALL, tool="mcp__Zebra Mills__query")]
+    )
+
+    given = redacted(to_give, Redactor(["Zebra Mills"]))
+
+    assert given.turns[0].tool is not None and "Zebra Mills" not in given.turns[0].tool
+
+
+def test_a_lone_surrogate_is_measured_and_printed_without_an_error() -> None:
+    assert size_of("a\ud800b", Limit(10, UTF8_BYTES)) == 3
