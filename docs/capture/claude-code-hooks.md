@@ -467,6 +467,7 @@ prompt only inside that notice: one entry with `"type": "system"`,
 the same text as on screen, prompt included. There is no `"type": "user"`
 entry for it, and the transcript's `last-prompt` entry still names the
 prompt before it.
+
 ## When the Mac sleeps or restarts
 
 Closing the lid or letting the Mac sleep does not end a Claude session.
