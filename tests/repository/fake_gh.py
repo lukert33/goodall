@@ -7,6 +7,7 @@ must not touch GitHub, so they put this script on PATH under the name `gh`.
 It keeps its pull requests in one JSON file, named by the FAKE_GH_STATE
 environment variable, and answers only the commands the review uses:
 
+    gh issue list --state open|closed --json <fields> --limit <n>
     gh pr view <number or address> --json <fields>
     gh pr comment <number> --body-file <file>
     gh pr list --state open|merged [--base <branch>] [--head <branch>] --json <fields> --limit <n>
@@ -62,6 +63,23 @@ def main(arguments: list[str]) -> int:
                 continue
             listed.append(pull_request)
         print(json.dumps(listed))
+        return 0
+
+    if arguments[:2] == ["issue", "list"]:
+        # The issues a test stored under `issues` (open when no --state), with every field stored. A file named
+        # `gh-issues-fail` beside the state makes the call fail, as GitHub being unreachable does.
+        if (state_path.parent / "gh-issues-fail").exists():
+            print("HTTP 502: Bad Gateway", file=sys.stderr)
+            return 1
+        wanted_issue_state = "OPEN"
+        if "--state" in arguments:
+            wanted_issue_state = arguments[arguments.index("--state") + 1].upper()
+        listed_issues = []
+        for github_issue in state.get("issues", {}).values():
+            assert isinstance(github_issue, dict)
+            if github_issue.get("state", "OPEN") == wanted_issue_state:
+                listed_issues.append(github_issue)
+        print(json.dumps(listed_issues))
         return 0
 
     if arguments[:1] == ["api"]:

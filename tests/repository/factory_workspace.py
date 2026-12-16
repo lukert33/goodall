@@ -370,6 +370,32 @@ class FactoryWorkspace:
         state["pull_requests"][str(number)] = pull_request
         self.gh_state_file.write_text(json.dumps(state))
 
+    def add_github_issue(self, number: int, impact: str, author: str = "stranger", **fields: object) -> None:
+        """Add an open GitHub issue as the issue form's page makes it: a body with a heading for each answer."""
+        github_issue: dict[str, object] = {
+            "number": number,
+            "url": f"https://github.com/example/goodall/issues/{number}",
+            "title": f"A title written by a stranger, number {number}",
+            "author": {"login": author},
+            "body": (
+                "### What were you trying to do, and what happened?\n\nI ran goodall start.\n\n"
+                "### What would you have liked instead?\n\nIt to work.\n\n"
+                f"### How much did it get in your way?\n\n{impact}\n\n"
+                "### Which agent apps were you using?\n\n- [x] Claude Code\n"
+            ),
+        }
+        github_issue.update(fields)
+        state = json.loads(self.gh_state_file.read_text())
+        state.setdefault("issues", {})[str(number)] = github_issue
+        self.gh_state_file.write_text(json.dumps(state))
+
+    def put_issue_form_in_repository(self) -> None:
+        """Copy the real issue form into the test repository, where the factory reads its answers from."""
+        form = Path(__file__).resolve().parents[2] / ".github" / "ISSUE_TEMPLATE" / "issue.yml"
+        folder = self.working_directory / ".github" / "ISSUE_TEMPLATE"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "issue.yml").write_text(form.read_text())
+
     def notifications(self) -> list[list[str]]:
         """The arguments of each call to `osascript`, oldest first."""
         if not self.notifications_file.exists():
