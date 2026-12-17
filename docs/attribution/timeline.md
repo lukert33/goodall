@@ -135,9 +135,9 @@ its warnings held, with the paragraph saying it was closed, in
 `work-blocks/held-closings/<work block id>.json` in the log directory
 (`src/goodall/capture/held_closings.py`). The next `goodall start`, `stop`,
 `pause` or `status` a person reads shows them once, before anything else,
-and removes the file; `status --json` gives the warnings in its
-`warnings`. A run by the menu bar icon, which drops what goodall prints,
-and a run with `--background` leave them for later.
+and removes the file. A run by the menu bar icon, which drops what goodall
+prints, a run with `--background`, and `status --json`, which a program
+reads, leave them for later.
 
 1. **An application in front with no agent session from it**
    (`application_in_front_without_agent_session`). ActivityWatch saw it in

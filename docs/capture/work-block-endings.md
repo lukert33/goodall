@@ -67,8 +67,8 @@ prints, so it keeps these words, and the warnings of work the block's
 timeline leaves out (`docs/attribution/timeline.md`), in
 `work-blocks/held-closings/` in the log directory. The next
 `goodall start`, `stop`, `pause` or `status` you run in a terminal says
-them once, first. A command the menu bar icon runs, or one run with
-`--background`, leaves them for that one.
+them once, first. A command the menu bar icon runs, one run with
+`--background`, and `goodall status --json` leave them for that one.
 
 And a notification appears, because the command may have been run by the
 menu bar icon or a script, where nobody reads what it prints:

@@ -1,15 +1,17 @@
 """What goodall said about a work block it closed by itself while nobody was reading, held for a person.
 
 `goodall check-time-limit`, which the menu bar icon's helper runs every
-minute, and `goodall keep-recording`, which it runs from a notification,
-close a work block that reached its time limit or was left idle. Nobody
-reads their output: the helper writes it to a log only when the command
-fails. So what such a command would have told a person, the paragraph
-saying the work block was closed and the warnings of work its timeline
-entries leave out (goodall.attribution.timeline_gaps), is held here
-(`hold`), and the next `goodall start`, `stop`, `pause` or `status` a person
-runs in a terminal shows it once and removes it (`take`). That is the
-project owner's choice of 2026-12-16 (goodall-ui7k, goodall-bb6o).
+minute, closes a work block that reached its time limit or was left idle.
+Nobody reads its output: the helper writes it to a log only when the
+command fails. So what it would have told a person, the paragraph saying
+the work block was closed and the warnings of work its timeline entries
+leave out (goodall.attribution.timeline_gaps), is held here (`hold`), and
+the next `goodall start`, `stop`, `pause` or `status` a person runs in a
+terminal shows it once and removes it (`take`). That is the project
+owner's choice of 2026-12-16 (goodall-ui7k, goodall-bb6o). `goodall
+status --json` leaves it: a program reads that, and its document has no
+place for the paragraph. `goodall keep-recording` neither holds nor takes:
+check-time-limit has almost always closed the block a minute before.
 
     <log directory>/work-blocks/held-closings/<work block id>.json
 
@@ -33,7 +35,12 @@ Decisions a reader would otherwise reverse-engineer:
 - A run by the menu bar icon (`GOODALL_RUN_BY=menu-bar-icon`, set by
   menu-bar-icon/main.swift) does not take them: its output is dropped, so
   taking them there would use them up unread. `run_by_menu_bar_icon` says
-  which run that is.
+  which run that is. A helper built before this variable existed does not
+  set it, and its runs take them until it is rebuilt.
+- Taken last while settling, after the slow copies, so a command
+  interrupted during them leaves the words for the next one. They are
+  removed before they are printed, so a crash in between loses them; the
+  notification already said the work block closed.
 - A file that cannot be read is a warning, every time, and is left in place
   for a person to look at: it holds words, not records, so the work block's
   record is unaffected, and nothing is gained by deleting it unseen.

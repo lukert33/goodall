@@ -1057,9 +1057,10 @@ def settle(
        goodall-bb6o). Otherwise, when a person reads this command's output,
        what was held earlier is taken, to be shown once before everything
        else. Nobody does when `read_by_person` is False (a start, stop or
-       pause with --background, run by a LaunchAgent, script or schedule)
-       or when the menu bar icon ran this goodall: it drops what goodall
-       prints.
+       pause with --background, run by a LaunchAgent, script or schedule;
+       `goodall status --json`, read by a program; check-time-limit and
+       keep-recording) or when the menu bar icon ran this goodall: it
+       drops what goodall prints.
     7. The notes that a record of a session goodall started did not match
        the session (goodall.capture.goodall_started_sessions) are read, to
        be warned of each time until a person deletes them.
@@ -1116,9 +1117,6 @@ def settle(
     noted_hook_problems = None
     if take_hook_problems:
         noted_hook_problems = hook_problems.take_hook_problems(log_directory, now)
-    taken_closings = held_closings.TakenClosings()
-    if read_by_person and not held_closings.was_run_by_menu_bar_icon():
-        taken_closings = held_closings.take(log_directory)
     activitywatch = activitywatch_copies.CopyResult()
     if copy_activitywatch_now:
         activitywatch = copy_activitywatch(runner, eval_reading, now)
@@ -1129,8 +1127,6 @@ def settle(
         activitywatch=activitywatch,
         noted_hook_problems=noted_hook_problems,
         notification_warnings=notification_warnings,
-        taken_held_closings=taken_closings.closings,
-        held_closing_problems=taken_closings.problems,
     )
     # Read after the copies, which may have just written one.
     settling = dataclasses.replace(
@@ -1145,6 +1141,15 @@ def settle(
             hold_what_is_said(log_directory, closings, built)
         else:
             settling = dataclasses.replace(settling, timeline_warnings=built)
+    if read_by_person and not held_closings.was_run_by_menu_bar_icon():
+        # Taken last, once the slow copies are done, so an interruption
+        # during them leaves the held words for the next command.
+        taken_closings = held_closings.take(log_directory)
+        settling = dataclasses.replace(
+            settling,
+            taken_held_closings=taken_closings.closings,
+            held_closing_problems=taken_closings.problems,
+        )
     return settling
 
 
