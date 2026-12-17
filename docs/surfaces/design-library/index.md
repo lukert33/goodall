@@ -1,6 +1,6 @@
 # Design library: how goodall looks today
 
-Taken 2026-12-16, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,
+Taken 2026-12-17, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,
 written by goodall's own code from made-up data (the demo's made-up history and made-up account), so
 nothing here is a real person's. The menu bar icon is drawn from the real menu model, not photographed:
 macOS draws the real menu. Each picture has the page's words as text in [copy.md](copy.md), and a file in
@@ -36,11 +36,13 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 | [Mark areas of special concern, one step highlighted with a note](images/setup-wizard-4-mark-areas-highlighted.png) | A highlight in the tray, its context shaded in the list | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, several highlights](images/setup-wizard-4-mark-areas-several.png) | Three highlights, each with its own number and color; the last one is open and the others are one line each | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, searching](images/setup-wizard-4-mark-areas-search.png) | The search box holds a word; matching steps are opened and the rest folded | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
-| [Choose export format, no notes or mistakes in range](images/setup-wizard-5-format-no-annotations.png) | Only the lowest format is offered | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
-| [Choose export format, with notes and mistakes in range](images/setup-wizard-5-format-with-annotations.png) | The annotations format is offered beside the lowest | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
-| [Choose export format, with ActivityWatch](images/setup-wizard-5-format-activitywatch.png) | A row for the person's own activity, which every format includes | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Choose export format, no notes or mistakes in range](images/setup-wizard-5-format-no-annotations.png) | The lowest format and the records of the highlighted steps can be chosen | `goodall onboard`, then Share history already on this Mac | 2026-12-17 |
+| [Choose export format, with notes and mistakes in range](images/setup-wizard-5-format-with-annotations.png) | The annotations format can be chosen too, between them | `goodall onboard`, then Share history already on this Mac | 2026-12-17 |
+| [Choose export format, the highlighted steps' records with no step highlighted](images/setup-wizard-5-format-records-no-highlight.png) | Next pressed: the page says to highlight a step or choose another format | `goodall onboard`, then Share history already on this Mac | 2026-12-17 |
+| [Choose export format, with ActivityWatch](images/setup-wizard-5-format-activitywatch.png) | A row for the person's own activity, which every format includes | `goodall onboard`, then Share history already on this Mac | 2026-12-17 |
 | [Review, with ActivityWatch](images/setup-wizard-6-review-activitywatch.png) | The activity in what goes, and its window titles and web addresses in what stays | `goodall onboard`, then Share history already on this Mac | 2026-12-16 |
 | [Review, ActivityWatch left out](images/setup-wizard-6-review-activitywatch-left-out.png) | ActivityWatch named among what was left out, and nothing of it in what goes | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Review, with the highlighted steps' records](images/setup-wizard-6-review-records.png) | One step highlighted: its record in what goes, the steps not highlighted in what stays | `goodall onboard`, then Share history already on this Mac | 2026-12-17 |
 | [Review, before the export is made](images/setup-wizard-6-review.png) | What opens the export, what goes in it and what stays | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Review, after Make the export is pressed](images/setup-wizard-7-making.png) | A bar with no length while goodall makes the export | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Done](images/setup-wizard-7-done.png) | Goodall has said the export is made | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
@@ -52,6 +54,7 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 | [New record, joining an eval already set up](images/setup-new-5-existing-eval.png) | An existing eval's answers shown | `goodall onboard` on a Mac whose history is not offered | 2026-12-15 |
 | [Settings](images/setup-settings-1.png) | `goodall settings`: the page for changing answers later | `goodall settings`, or Settings… in the menu bar icon's menu | 2026-12-15 |
 | [Export summary](images/export-summary-page.png) | Opened when a shared history's export is made | Make the export on the setup page's Review screen | 2026-12-15 |
+| [Export summary, with the highlighted steps' records](images/export-summary-page-records.png) | Opened when the export with the records of the highlighted steps is made | Make the export on the setup page's Review screen | 2026-12-17 |
 
 ## The note form
 

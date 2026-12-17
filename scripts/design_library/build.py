@@ -489,7 +489,7 @@ def history_wizard_shots(
             "setup-wizard-5-format-no-annotations",
             surface,
             "Choose export format, no notes or mistakes in range",
-            "Only the lowest format is offered",
+            "The lowest format and the records of the highlighted steps can be chosen",
             reach,
             plain,
             to_format,
@@ -498,10 +498,23 @@ def history_wizard_shots(
             "setup-wizard-5-format-with-annotations",
             surface,
             "Choose export format, with notes and mistakes in range",
-            "The annotations format is offered beside the lowest",
+            "The annotations format can be chosen too, between them",
             reach,
             with_notes,
             to_format,
+        ),
+        Shot(
+            "setup-wizard-5-format-records-no-highlight",
+            surface,
+            "Choose export format, the highlighted steps' records with no step highlighted",
+            "Next pressed: the page says to highlight a step or choose another format",
+            reach,
+            plain,
+            [
+                *to_format,
+                eval_step("choose('history.sharing_level', 'redacted_highlights')", 300),
+                eval_step(NEXT, 300),
+            ],
         ),
         Shot(
             "setup-wizard-5-format-activitywatch",
@@ -533,6 +546,21 @@ def history_wizard_shots(
                 eval_step("document.querySelector('#found-aw').click()", 300),
                 eval_step(NEXT),
                 eval_step(NEXT),
+                eval_step(NEXT),
+            ],
+        ),
+        Shot(
+            "setup-wizard-6-review-records",
+            surface,
+            "Review, with the highlighted steps' records",
+            "One step highlighted: its record in what goes, the steps not highlighted in what stays",
+            reach,
+            with_notes,
+            [
+                *to_moment,
+                highlight(60),
+                eval_step(NEXT),
+                eval_step("choose('history.sharing_level', 'redacted_highlights')", 300),
                 eval_step(NEXT),
             ],
         ),
@@ -812,6 +840,11 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
     summary = history_summary_page.ExportSummary(evidence=evidence, entries=100, sessions=6, projects=1, highlighted=1)
     summary_page = folder / "export-summary.html"
     summary_page.write_text(history_summary_page.page_for(summary, export_folder))
+    with_records = history_summary_page.ExportSummary(
+        evidence=evidence, entries=100, sessions=6, projects=1, highlighted=3, records=3
+    )
+    summary_records_page = folder / "export-summary-records.html"
+    summary_records_page.write_text(history_summary_page.page_for(with_records, export_folder))
     made = activity_export.ExportMade(
         folder=export_folder,
         holds="Five work blocks over three days, from Claude Code and Codex, with 2 notes.",
@@ -967,6 +1000,16 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
             "Opened when a shared history's export is made",
             "Make the export on the setup page's Review screen",
             summary_page,
+            [],
+            4000,
+        ),
+        Shot(
+            "export-summary-page-records",
+            "setup-page",
+            "Export summary, with the highlighted steps' records",
+            "Opened when the export with the records of the highlighted steps is made",
+            "Make the export on the setup page's Review screen",
+            summary_records_page,
             [],
             4000,
         ),

@@ -103,8 +103,12 @@ The wizard's screens, in order:
    format. The page is given each annotation's kind and day
    (`notes_and_mistakes` in the history written beside the page) and never
    its words. "Redacted records of highlighted steps, metadata only for the
-   rest of the selected range." (goodall-q55e) and "A redacted record" are
-   columns whose radios cannot be chosen ("Not built yet for history."),
+   rest of the selected range." (goodall-q55e, goodall-3upe) makes the
+   export with `--highlighted-records`, which also holds the annotations,
+   and is a problem on this screen until a step is highlighted ("Highlight
+   the step where it went wrong, or choose another format: this one shares
+   only the records of the steps you highlight."). "A redacted record" is a
+   column whose radio cannot be chosen ("Not built yet for history."),
    because `goodall export scout --redact` reads an eval's records. With
    ActivityWatch data in the days, and it not left out, a row after the first
    reads "Your own activity from ActivityWatch during your work blocks: which
@@ -181,9 +185,13 @@ and days replaces that export.
 The metadata export can include folders but not leave them out, so unticked
 folders are simply not passed; ticking the work goodall could not place needs
 every folder ticked. Both are about the agent apps that go: the folders of
-one left out are not asked about. A file that asks for the redacted record, or the
-redacted records of the highlighted steps, writes the incident file,
-shares nothing, exits 1 and says to choose a format that can be chosen.
+one left out are not asked about. A file that asks for the redacted record
+writes the incident file, shares nothing, exits 1 and says to choose a
+format that can be chosen; one that asks for the redacted records of the
+highlighted steps and highlights none does the same, and says to highlight
+a step or choose another format. With that format, the Done page says how
+many steps' records the export holds, and no longer says that no prompt or
+reply is in it.
 `goodall onboard --answers` does not take a history file.
 
 The history answers file:
@@ -194,7 +202,7 @@ one_time_code = "..."
 starting_point = "history"
 since = 2026-12-03
 until = 2026-12-03                # optional: left out, every day to now
-sharing_level = "metadata"        # or "notes_and_mistakes"; "redacted_highlights" and "redacted" are not built yet
+sharing_level = "metadata"        # or "notes_and_mistakes" or "redacted_highlights"; "redacted" is not built yet
 
 [folders]
 include = ["/Users/example/code/garden-planner"]

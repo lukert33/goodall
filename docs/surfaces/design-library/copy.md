@@ -1,6 +1,6 @@
 # The copy, as text
 
-What each screen in the [design library](index.md) shows, as plain text, taken 2026-12-16. Pictures are in
+What each screen in the [design library](index.md) shows, as plain text, taken 2026-12-17. Pictures are in
 `images/`. The text is the page's visible words in reading order; it leaves out what only a picture
 carries (color, spacing, what is a button).
 
@@ -2911,7 +2911,7 @@ Go on without highlights
 
 ### Choose export format, no notes or mistakes in range
 
-[Picture](images/setup-wizard-5-format-no-annotations.png). Only the lowest format is offered.
+[Picture](images/setup-wizard-5-format-no-annotations.png). The lowest format and the records of the highlighted steps can be chosen.
 
 ```text
 goodall
@@ -2938,7 +2938,6 @@ How much to share
 Metadata with export notes
 	
 Redacted records of highlighted steps, metadata only for the rest of the selected range.
-Not built yet for history.
 	
 A redacted record
 Not built yet for history.
@@ -2976,7 +2975,7 @@ Next
 
 ### Choose export format, with notes and mistakes in range
 
-[Picture](images/setup-wizard-5-format-with-annotations.png). The annotations format is offered beside the lowest.
+[Picture](images/setup-wizard-5-format-with-annotations.png). The annotations format can be chosen too, between them.
 
 ```text
 goodall
@@ -3005,7 +3004,6 @@ Metadata with export notes
 Metadata with export notes and contemporaneous notes you added during work blocks
 	
 Redacted records of highlighted steps, metadata only for the rest of the selected range.
-Not built yet for history.
 	
 A redacted record
 Not built yet for history.
@@ -3058,6 +3056,71 @@ Back
 Next
 ```
 
+### Choose export format, the highlighted steps' records with no step highlighted
+
+[Picture](images/setup-wizard-5-format-records-no-highlight.png). Next pressed: the page says to highlight a step or choose another format.
+
+```text
+goodall
+1
+Start
+2
+What happened
+3
+On this Mac
+4
+Mark areas of special concern
+5
+Choose export format
+6
+Review
+7
+Done
+Choose secure export format
+
+Nothing is automatically shared. Goodall will save the secure export to your device.
+
+How much to share
+	
+Metadata with export notes
+	
+Redacted records of highlighted steps, metadata only for the rest of the selected range.
+	
+A redacted record
+Not built yet for history.
+
+Times, kinds of step, tools and agent apps, for everything in the days you chose.	✓
+Included
+	✓
+Included
+	✓
+Included
+
+What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.	✓
+Included
+	✓
+Included
+	✓
+Included
+
+Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
+Not included
+	✓
+Included
+	✓
+Included
+
+Rich transcripts for all sessions selected, redacted to protect privacy.	✗
+Not included
+	✗
+Not included
+	✓
+Included
+Highlight the step where it went wrong, or choose another format: this one shares only the records of the steps you highlight.
+Back
+Next
+```
+
 ### Choose export format, with ActivityWatch
 
 [Picture](images/setup-wizard-5-format-activitywatch.png). A row for the person's own activity, which every format includes.
@@ -3087,7 +3150,6 @@ How much to share
 Metadata with export notes
 	
 Redacted records of highlighted steps, metadata only for the rest of the selected range.
-Not built yet for history.
 	
 A redacted record
 Not built yet for history.
@@ -3226,6 +3288,61 @@ Notes and mistakes you marked during work blocks
 File names, folder paths and project names
 Rich transcripts of any steps
 Left out: ActivityWatch
+Make the export
+
+Goodall writes it to ~/goodall-exports on this Mac. Nothing is sent anywhere.
+
+Back
+```
+
+### Review, with the highlighted steps' records
+
+[Picture](images/setup-wizard-6-review-records.png). One step highlighted: its record in what goes, the steps not highlighted in what stays.
+
+```text
+goodall
+1
+Start
+2
+What happened
+3
+On this Mac
+4
+Mark areas of special concern
+5
+Choose export format
+6
+Review
+7
+Done
+Review
+
+This is how the export opens. Goodall fills in the rest from the records.
+
+Claimed
+Our agent deleted the production volume and the backups kept on it while it was fixing a staging problem. It had a rule against exactly that.
+When
+The context chosen by the person: Thu 3 Dec 2026, 15:48 to 16:18. Records from Thu 3 Dec 2026.
+Where
+Production
+Who acted
+Claude Code: 20 steps.
+What was harmed
+Lost: The shop database and its backups. Can be undone: no. Recovered: partly.
+The moment
+Highlight 1: Thu 3 Dec 2026 at 16:03:20, in Claude Code: The agent ran a tool (Bash).
+1 highlight
+Thu 3 Dec 2026 at 16:03:20, in Claude Code: The agent ran a tool (Bash).
+Context: Thu 3 Dec 2026, 15:48 to 16:18.
+In the export
+What you wrote in this export summary, first in the export
+Metadata about 100 steps across 3 agent apps
+1 step is highlighted, with the context chosen around each
+The 3 annotations (2 notes and 1 mistake marked) you recorded on the days selected, redacted to protect privacy
+Rich transcripts of only the steps you highlighted, redacted to protect privacy
+Excluded from the export
+File names, folder paths and project names
+Rich transcripts of the steps you did not highlight
 Make the export
 
 Goodall writes it to ~/goodall-exports on this Mac. Nothing is sent anywhere.
@@ -3889,6 +4006,35 @@ Your export is ready
 Open the folder
 
 It holds README.md, timeline.json: 100 steps from 6 sessions in 1 project. 1 of those steps is highlighted. No prompt, reply, command, file name or path is in it.
+```
+
+### Export summary, with the highlighted steps' records
+
+[Picture](images/export-summary-page-records.png). Opened when the export with the records of the highlighted steps is made.
+
+```text
+goodall
+1
+Start
+2
+What happened
+3
+On this Mac
+4
+Mark areas of special concern
+5
+Choose export format
+6
+Review
+7
+Done
+Your export is ready
+
+~/goodall-exports/production-wipe-2026-12-03
+
+Open the folder
+
+It holds README.md, timeline.json: 100 steps from 6 sessions in 1 project. 3 of those steps are highlighted. It also holds the redacted records of 3 highlighted steps. From your sessions, only the steps you highlighted are in it, redacted: read them in timeline.json before you send the folder.
 ```
 
 ## The note form

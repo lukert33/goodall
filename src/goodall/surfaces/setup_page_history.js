@@ -43,9 +43,10 @@ var HISTORY_SCREENS = [
 // days chosen on that side.
 var WINDOW_MINUTES = [5, 15, 30, 60, 180, 360, null];
 // The export formats goodall can make from history today, lowest first (goodall.surfaces.history_share,
-// SHARING_LEVELS_BUILT): "metadata" opens with what the person wrote on these pages, and "notes_and_mistakes"
-// adds the annotations (notes, and mistakes marked) they recorded with goodall in the days chosen.
-var SHARING_LEVELS_BUILT = ["metadata", "notes_and_mistakes"];
+// SHARING_LEVELS_BUILT): "metadata" opens with what the person wrote on these pages, "notes_and_mistakes"
+// adds the annotations (notes, and mistakes marked) they recorded with goodall in the days chosen, and
+// "redacted_highlights" adds the redacted records of the steps they highlighted (goodall-3upe).
+var SHARING_LEVELS_BUILT = ["metadata", "notes_and_mistakes", "redacted_highlights"];
 var STARTING_WINDOW_MINUTES = 15;
 
 // While goodall reads the history, the first screen shows how far it has got
@@ -497,8 +498,8 @@ function historySharingLevel(found, history) {
 // "Choose export format" as one table: a column for each format, least shared first, and a row for each
 // thing a format can include, so nothing a later format shares with an earlier one is said twice. `marks`
 // has one true or false for each column. The format with annotations, and its row, are there only when the
-// days chosen hold annotations. The two formats not built yet are shown and cannot be chosen, which says
-// where goodall is going (goodall-q55e).
+// days chosen hold annotations. The format not built yet is shown and cannot be chosen, which says where
+// goodall is going (goodall-q55e).
 function historyFormatTable(found, history) {
   var counted = annotationsCounted(historyNotesAndMistakes(found, history));
   var chosen = historySharingLevel(found, history);
@@ -530,7 +531,7 @@ function historyFormatTable(found, history) {
   formats.push({
     level: "redacted_highlights",
     name: "Redacted records of highlighted steps, metadata only for the rest of the selected range.",
-    built: false
+    built: true
   });
   rows.push({ words: "Rich transcripts for only the steps you highlighted, redacted to protect privacy.", from: formats.length });
   formats.push({ level: "redacted", name: "A redacted record", built: false });
@@ -570,10 +571,16 @@ function historyReviewLists(found, history) {
     stays: []
   };
   var counted = annotationsCounted(historyNotesAndMistakes(found, history));
-  if (historySharingLevel(found, history) === "notes_and_mistakes") {
+  var level = historySharingLevel(found, history);
+  // The format with the highlighted steps' records holds the annotations too: each format holds the one
+  // before it (docs/export/metadata-export.md, "The tiers").
+  if (counted !== "" && (level === "notes_and_mistakes" || level === "redacted_highlights")) {
     lists.goes.push("The " + counted + " you recorded on the days selected, redacted to protect privacy");
   } else {
     lists.stays.push("Notes and mistakes you marked during work blocks");
+  }
+  if (level === "redacted_highlights") {
+    lists.goes.push("Rich transcripts of only the steps you highlighted, redacted to protect privacy");
   }
   var activity = historyActivityThatGoes(found, history);
   if (activity !== null) {
@@ -581,7 +588,12 @@ function historyReviewLists(found, history) {
       " in " + activityApplicationsWords(activity));
     lists.stays.push("Window titles and web addresses from ActivityWatch");
   }
-  lists.stays.push("File names, folder paths and project names", "Rich transcripts of any steps");
+  lists.stays.push("File names, folder paths and project names");
+  if (level === "redacted_highlights") {
+    lists.stays.push("Rich transcripts of the steps you did not highlight");
+  } else {
+    lists.stays.push("Rich transcripts of any steps");
+  }
   return lists;
 }
 
@@ -1135,8 +1147,12 @@ function historyProblemsIn(found, history) {
   } else if (unplacedGoes && tickedCount < inventory.folders.length) {
     problems["history.folders"] = "Goodall cannot yet leave a folder out and keep the sessions it could not place. Tick every folder, or untick that group.";
   }
-  if (SHARING_LEVELS_BUILT.indexOf(historySharingLevel(found, history)) === -1) {
-    problems["history.sharing_level"] = "Choose a format that can be chosen: the redacted formats are not built yet for history.";
+  var sharingLevel = historySharingLevel(found, history);
+  if (SHARING_LEVELS_BUILT.indexOf(sharingLevel) === -1) {
+    problems["history.sharing_level"] = "Choose a format that can be chosen: a redacted record is not built yet for history.";
+  } else if (sharingLevel === "redacted_highlights" && historyHighlights(found, history).length === 0) {
+    // goodall.surfaces.history_share refuses this too (no_highlight_failure): the highlights say whose records go.
+    problems["history.sharing_level"] = "Highlight the step where it went wrong, or choose another format: this one shares only the records of the steps you highlight.";
   }
   if (history.statement.trim() === "") {
     problems["history.statement"] = "Say in a sentence or two what happened.";

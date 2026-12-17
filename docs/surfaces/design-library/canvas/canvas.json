@@ -168,23 +168,31 @@
    "x": 4320,
    "y": 0,
    "w": 1000,
-   "h": 1206,
+   "h": 1183,
    "title": "Choose export format, no notes or mistakes in range",
    "page": "wizard"
   },
   "setup-wizard-5-format-with-annotations.dc.html": {
    "x": 4320,
-   "y": 1326,
+   "y": 1303,
    "w": 1000,
-   "h": 1430,
+   "h": 1388,
    "title": "Choose export format, with notes and mistakes in range",
+   "page": "wizard"
+  },
+  "setup-wizard-5-format-records-no-highlight.dc.html": {
+   "x": 4320,
+   "y": 2811,
+   "w": 1000,
+   "h": 1203,
+   "title": "Choose export format, the highlighted steps' records with no step highlighted",
    "page": "wizard"
   },
   "setup-wizard-5-format-activitywatch.dc.html": {
    "x": 4320,
-   "y": 2876,
+   "y": 4134,
    "w": 1000,
-   "h": 1376,
+   "h": 1353,
    "title": "Choose export format, with ActivityWatch",
    "page": "wizard"
   },
@@ -204,9 +212,17 @@
    "title": "Review, ActivityWatch left out",
    "page": "wizard"
   },
-  "setup-wizard-6-review.dc.html": {
+  "setup-wizard-6-review-records.dc.html": {
    "x": 5400,
    "y": 2483,
+   "w": 1000,
+   "h": 1442,
+   "title": "Review, with the highlighted steps' records",
+   "page": "wizard"
+  },
+  "setup-wizard-6-review.dc.html": {
+   "x": 5400,
+   "y": 4045,
    "w": 1000,
    "h": 1068,
    "title": "Review, before the export is made",
@@ -242,6 +258,14 @@
    "w": 1000,
    "h": 498,
    "title": "Export summary",
+   "page": "wizard"
+  },
+  "export-summary-page-records.dc.html": {
+   "x": 8640,
+   "y": 0,
+   "w": 1000,
+   "h": 522,
+   "title": "Export summary, with the highlighted steps' records",
    "page": "wizard"
   },
   "setup-new-1-standard-account.dc.html": {
@@ -544,14 +568,17 @@
   "setup-wizard-4-mark-areas-search.dc.html",
   "setup-wizard-5-format-no-annotations.dc.html",
   "setup-wizard-5-format-with-annotations.dc.html",
+  "setup-wizard-5-format-records-no-highlight.dc.html",
   "setup-wizard-5-format-activitywatch.dc.html",
   "setup-wizard-6-review-activitywatch.dc.html",
   "setup-wizard-6-review-activitywatch-left-out.dc.html",
+  "setup-wizard-6-review-records.dc.html",
   "setup-wizard-6-review.dc.html",
   "setup-wizard-7-making.dc.html",
   "setup-wizard-7-done.dc.html",
   "setup-wizard-7-not-made.dc.html",
   "export-summary-page.dc.html",
+  "export-summary-page-records.dc.html",
   "setup-new-1-standard-account.dc.html",
   "setup-new-2-administrator-account.dc.html",
   "setup-new-3-filled.dc.html",
