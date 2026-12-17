@@ -302,12 +302,24 @@ was read in Codex's source instead, is in Beads memory
 - **A Codex folder goodall was not told of.** When the application ran
   with `CODEX_HOME` set and goodall runs without it, from the menu bar
   icon for example, that folder is not searched and nothing says so
-  (`goodall-fs9.46`).
-- **The earlier part of a forked thread, possibly.** A thread forked from
-  another may name, in `session_meta`, a part of the other thread's
-  rollout file instead of repeating it (`history_base`, from Codex's
-  source; not seen). The other thread is copied only if it has a record of
-  its own inside the work block.
+  (`goodall-fs9.46`). The command-line tool honors `CODEX_HOME`: on
+  2026-12-17 (codex-cli 0.177.1) it wrote its rollout file and every
+  database under that folder and nothing in `~/.codex`. Whether the
+  desktop app does was not checked. An app opened from the Finder or the
+  Dock does not get a variable set in a terminal.
+- **The earlier part of a forked thread.** A thread a person forks
+  (`codex fork`, or `codex exec fork`) gets a rollout file of its own that
+  holds only what happened after the fork. Its `session_meta` names the
+  thread it came from (`forked_from_id`) and the part of that thread's
+  rollout file it carries on from (`history_base`: the thread's id, an
+  ordinal and a byte offset), and its records' `ordinal`s carry on from
+  there. The other thread's file is left unchanged. Seen on 2026-12-17
+  with codex-cli 0.177.1 (the full findings are in Beads memory as
+  `codex-fork-and-codex-home-2026-12-17`). So a fork's copy alone does not
+  show how the thread began: the other thread is copied only if it has a
+  record of its own inside the work block (`goodall-fs9.55`). A subagent is
+  different: its file repeats its parent's history at the top (seen
+  2026-12-07).
 - **Everything Codex keeps outside rollout files**: thread names, the
   prompt history, shell snapshots and its SQLite databases
   (`goodall-fs9.45`). Codex's source calls the databases rebuildable from
@@ -318,9 +330,10 @@ was read in Codex's source instead, is in Beads memory
   inside one is copied whole. A work block's record lists, under
   `codex_thread_ids`, the threads that had a record inside it when it
   ended, found then because Codex tells goodall nothing while it runs.
-- **An interactive thread, checked.** Every thread seen was started by
-  script. What the desktop window writes, and what a subagent, a revert, a
-  fork and compaction leave, is a human test (`goodall-fs9.43`).
+- **A reverted thread, not seen.** Every other case has been seen: the
+  desktop window and its subagents in real use (2026-12-05 and
+  2026-12-07), a fork and `CODEX_HOME` by script (2026-12-17). Reverting a
+  thread in the app is a test for a person (`goodall-fs9.56`).
 - **Anything written after the copy**, and **tasks run in Codex's cloud**,
   as for the Claude family.
 
