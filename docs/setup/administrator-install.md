@@ -236,9 +236,14 @@ there, the first command in the plan has Homebrew install it:
 - **Never `/Users/Shared`**: every account can write there.
 - **No password is on any command line**, where any program on the Mac
   could read it. `-password -` makes `sysadminctl` ask for the new
-  account's password; `-adminPassword -` makes it ask for yours, which it
-  needs to give the new account a secure token on a Mac with FileVault.
-  `sudo` asks for yours first.
+  account's password; `-adminPassword -` makes it ask for yours. `sudo`
+  asks for yours first.
+- **No secure token on a Mac with FileVault.** The account this makes gets
+  no secure token (seen on a real Mac, 2026-12-16), and `sysadminctl` warns
+  "No clear text password or interactive option was specified (adduser,
+  change/reset password will not allow user to use FDE)". After a restart,
+  unlock the disk with your own account, then sign in to the eval account.
+  goodall-nxxw works out whether the install can give it a token.
 - **A standard account**: `sysadminctl` makes an administrator only with
   `-admin`, which goodall never passes.
 - **Every staged file is readable by every account.** The answers file holds
@@ -321,6 +326,25 @@ do; each later sign-in finishes ActivityWatch's part once it can.
 The administrator install has Homebrew install ActivityWatch when it can
 ("Installing ActivityWatch" above); the macOS permissions its window
 watcher needs stay by hand.
+
+First sign-in setup, like `goodall onboard` in any account, also writes a
+LaunchAgent in the eval account's own `~/Library/LaunchAgents` that runs
+`goodall update --check` once a day, at noon or when the Mac next wakes
+after it ([setup-by-hand.md](setup-by-hand.md)). It is per account, not in
+`/Library/LaunchAgents`, so the administrator install itself writes no
+LaunchAgent for it. `check_for_updates = false` in local settings turns the
+check off.
+
+**In an eval account the daily check most likely asks nothing yet.** This
+is read from the code and not yet tried on a Mac. Goodall finds the
+repository it came from in the clone it was installed from, which is in
+the administrator's home folder, and git run as the eval account refuses
+a clone another account owns. The check then asks nothing and keeps no
+answer, the menu bar shows no newer version, and after three days
+`goodall doctor` warns that goodall has never found out whether one
+exists. Until Beads issue goodall-50mu ("goodall update --check in the
+eval account cannot read the administrator's clone") is fixed, run
+`goodall update --check` from the administrator account instead.
 
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
@@ -410,11 +434,14 @@ prints where they are.
   started it, so it is not started again until the next sign-in), unloads
   and removes the LaunchAgent onboarding wrote for ActivityWatch (which
   ends the ActivityWatch it started, and leaves ActivityWatch and its data
-  alone), takes goodall's hooks out of Claude Code's and Antigravity's
-  settings, and
-  removes local settings, the env file and the first sign-in marker. It
-  commits a teardown record to the record repo
-  ([record-schemas.md](../capture/record-schemas.md)).
+  alone), unloads and removes the LaunchAgent onboarding wrote to run
+  `goodall update --check` once a day
+  (`~/Library/LaunchAgents/io.github.lukert33.goodall.update-check.plist`),
+  takes goodall's hooks out of Claude Code's and Antigravity's settings,
+  and removes the update check's last answer, local settings, the env file
+  and the first sign-in marker. It commits a teardown record to the record
+  repo ([record-schemas.md](../capture/record-schemas.md)), which leaves out
+  the update check: it is about goodall, not the eval.
 - **From an administrator account** it also removes, each with `sudo` and
   the terminal handed over, both LaunchAgents, `/etc/paths.d/goodall`, the
   staged answers file and the first-run script, then the staging folder
@@ -439,7 +466,7 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 1. `sudo env UV_TOOL_DIR=... UV_TOOL_BIN_DIR=... UV_PYTHON_INSTALL_DIR=... uv tool install --managed-python` installs goodall at `/usr/local/goodall/bin/goodall`, with its Python under `/usr/local/goodall/python`, every file owned by root and not writable by others, and a standard account can run it.
 - [ ] 2. `/usr/sbin/sysadminctl -addUser <name> -password - -adminUser <administrator> -adminPassword -`, run with `sudo` and the terminal handed over, asks in the terminal for the administrator's password and for the new account's password (once or twice?), and creates the account. Note exactly what it prints. If it does not, try `interactive` in place of `-adminUser ... -adminPassword -`.
 - [ ] 3. The account it creates is a standard account (`id -Gn <name>` has no `admin`), with its home folder at `/Users/<name>`.
-- [ ] 4. On a Mac with FileVault: `sysadminctl -secureTokenStatus <name>` says the new account has a secure token, and it can unlock the disk at startup (Q79).
+- [x] 4. On a Mac with FileVault: `sysadminctl -secureTokenStatus <name>` says whether the new account has a secure token (Q79). Answered 2026-12-16 on a real Mac: it has none, so it cannot unlock the disk at startup (goodall-nxxw).
 - [ ] 5. `sudo` asks for the password once and remembers it for the six `install` commands and `sysadminctl`, so the administrator is asked at most three times in all.
 - [ ] 6. `/usr/bin/install -o root -g wheel -m <mode>` leaves each staged file owned by root:wheel with that mode, and `install -d` makes `/Library/Application Support/goodall` the same way.
 - [ ] 7. What macOS shows at the new account's first sign-in (its own setup screens), and whether the first-run LaunchAgent runs only after them.

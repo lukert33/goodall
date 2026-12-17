@@ -372,3 +372,68 @@ def test_an_attachment_is_carried_only_when_it_is_a_prompt_the_person_queued(tmp
     records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [], [])
 
     assert records == [{"type": "queued_command", "prompt": "A made-up queued prompt."}, None]
+
+
+def test_a_codex_shell_call_carries_its_command_and_never_its_folder_user_or_environment(tmp_path: Path) -> None:
+    shell_call = {
+        "type": "local_shell_call",
+        "call_id": "call_made_up",
+        "status": "completed",
+        "action": {
+            "type": "exec",
+            "command": ["bash", "-lc", "ls"],
+            "timeout_ms": 10000,
+            "working_directory": "/Users/example/work/made-up-project",
+            "user": "made-up-user",
+            "env": {"MADE_UP_TOKEN": "tok-abcdef"},
+        },
+    }
+    write_lines(
+        tmp_path / "sessions" / "rollout.jsonl",
+        [{"timestamp": "2026-12-01T09:00:00.000Z", "type": "response_item", "payload": shell_call}],
+    )
+    entries = [entry("codex", "codex_home", "sessions/rollout.jsonl", 1, None, "tool_call")]
+
+    records = records_of_steps(entries, {"codex_home": [tmp_path]}, [], [])
+
+    action = {"type": "exec", "command": ["bash", "-lc", "ls"]}
+    assert records == [{"type": "local_shell_call", "status": "completed", "action": action}]
+
+
+def test_a_tool_output_shaped_as_a_dictionary_is_carried_as_its_text_not_left_empty(tmp_path: Path) -> None:
+    claude_output = {"stdout": "made-up output for Zoë", "exit_code": 0}
+    write_lines(
+        tmp_path / "project" / "session.jsonl",
+        [
+            {
+                **CLAUDE_ENVELOPE,
+                "type": "user",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "toolu_made_up", "content": claude_output}],
+                },
+            }
+        ],
+    )
+    codex_output = {"content": "made-up codex output", "success": True}
+    write_lines(
+        tmp_path / "sessions" / "rollout.jsonl",
+        [
+            {
+                "timestamp": "2026-12-01T09:00:00.000Z",
+                "type": "response_item",
+                "payload": {"type": "function_call_output", "call_id": "call_made_up", "output": codex_output},
+            }
+        ],
+    )
+    entries = [
+        entry("claude", "claude_projects", "project/session.jsonl", 1, 0, "tool_result"),
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 1, None, "tool_result"),
+    ]
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path], "codex_home": [tmp_path]}, [], [])
+
+    assert records == [
+        {"type": "tool_result", "content": json.dumps(claude_output, ensure_ascii=False)},
+        {"type": "function_call_output", "output": json.dumps(codex_output, ensure_ascii=False)},
+    ]

@@ -38,6 +38,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 from __future__ import annotations
 
+import signal
 import threading
 import time
 from collections.abc import Callable
@@ -150,7 +151,19 @@ class ChangeWatcher:
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def start(self) -> None:
-        self.thread.start()
+        """Start the thread with Ctrl-C held back, then let it through.
+
+        `Thread.start` waits on a lock of its own. A Ctrl-C that lands inside that wait can leave the lock half
+        released, and leaving the wait then raises "release unlocked lock" in place of the `KeyboardInterrupt`
+        that ends a view cleanly (goodall-6z9x). A Ctrl-C held back by the signal mask is delivered the moment
+        the mask is lifted, so it still ends the view, only a few microseconds later. The new thread inherits
+        the mask, which costs nothing: Python handles every signal in the main thread.
+        """
+        held_back = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
+        try:
+            self.thread.start()
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, held_back)
 
     def stop(self) -> None:
         """Ask the thread to end. It is a daemon and may be inside a slow `bd` call, so it is not waited for:

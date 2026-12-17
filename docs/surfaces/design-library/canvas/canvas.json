@@ -484,8 +484,16 @@
    "title": "Leave projects out of a backfill (a stub)",
    "page": "activity"
   },
-  "menu-bar-1-not-set-up.dc.html": {
+  "update-page.dc.html": {
    "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 453,
+   "title": "Update goodall for every account",
+   "page": "menu"
+  },
+  "menu-bar-1-not-set-up.dc.html": {
+   "x": 1080,
    "y": 0,
    "w": 360,
    "h": 335,
@@ -493,7 +501,7 @@
    "page": "menu"
   },
   "menu-bar-2-idle.dc.html": {
-   "x": 440,
+   "x": 1520,
    "y": 0,
    "w": 360,
    "h": 300,
@@ -501,7 +509,7 @@
    "page": "menu"
   },
   "menu-bar-3-recording.dc.html": {
-   "x": 880,
+   "x": 1960,
    "y": 0,
    "w": 360,
    "h": 300,
@@ -509,7 +517,7 @@
    "page": "menu"
   },
   "menu-bar-4-recording-near-limit.dc.html": {
-   "x": 1320,
+   "x": 2400,
    "y": 0,
    "w": 360,
    "h": 350,
@@ -517,7 +525,7 @@
    "page": "menu"
   },
   "menu-bar-5-paused.dc.html": {
-   "x": 1760,
+   "x": 2840,
    "y": 0,
    "w": 360,
    "h": 300,
@@ -525,7 +533,7 @@
    "page": "menu"
   },
   "menu-bar-6-stopping.dc.html": {
-   "x": 2200,
+   "x": 3280,
    "y": 0,
    "w": 360,
    "h": 300,
@@ -533,11 +541,59 @@
    "page": "menu"
   },
   "menu-bar-7-needs-attention.dc.html": {
-   "x": 2640,
+   "x": 3720,
    "y": 0,
    "w": 360,
-   "h": 342,
+   "h": 357,
    "title": "Menu bar icon: Needs attention",
+   "page": "menu"
+  },
+  "menu-bar-8-update-offered.dc.html": {
+   "x": 4160,
+   "y": 0,
+   "w": 360,
+   "h": 321,
+   "title": "Menu bar icon: A newer version exists",
+   "page": "menu"
+  },
+  "menu-bar-9-updating.dc.html": {
+   "x": 4600,
+   "y": 0,
+   "w": 360,
+   "h": 321,
+   "title": "Menu bar icon: Updating",
+   "page": "menu"
+  },
+  "menu-bar-10-update-did-not-work.dc.html": {
+   "x": 5040,
+   "y": 0,
+   "w": 360,
+   "h": 378,
+   "title": "Menu bar icon: The update did not work",
+   "page": "menu"
+  },
+  "menu-bar-11-update-gray-while-recording.dc.html": {
+   "x": 5480,
+   "y": 0,
+   "w": 360,
+   "h": 321,
+   "title": "Menu bar icon: A newer version exists, while recording",
+   "page": "menu"
+  },
+  "menu-bar-12-update-available.dc.html": {
+   "x": 5920,
+   "y": 0,
+   "w": 360,
+   "h": 321,
+   "title": "Menu bar icon: A newer version exists, installed for every account",
+   "page": "menu"
+  },
+  "menu-bar-13-opening-update-page.dc.html": {
+   "x": 6360,
+   "y": 0,
+   "w": 360,
+   "h": 321,
+   "title": "Menu bar icon: Opening the update page",
    "page": "menu"
   },
   "parts-1-messages.dc.html": {
@@ -606,6 +662,7 @@
   "insights-approval-page-5-approved.dc.html",
   "insights-approval-page-6-cancelled.dc.html",
   "backfill-choice-page.dc.html",
+  "update-page.dc.html",
   "menu-bar-1-not-set-up.dc.html",
   "menu-bar-2-idle.dc.html",
   "menu-bar-3-recording.dc.html",
@@ -613,6 +670,12 @@
   "menu-bar-5-paused.dc.html",
   "menu-bar-6-stopping.dc.html",
   "menu-bar-7-needs-attention.dc.html",
+  "menu-bar-8-update-offered.dc.html",
+  "menu-bar-9-updating.dc.html",
+  "menu-bar-10-update-did-not-work.dc.html",
+  "menu-bar-11-update-gray-while-recording.dc.html",
+  "menu-bar-12-update-available.dc.html",
+  "menu-bar-13-opening-update-page.dc.html",
   "parts-1-messages.dc.html"
  ],
  "notes": {},

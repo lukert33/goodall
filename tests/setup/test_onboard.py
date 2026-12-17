@@ -454,6 +454,7 @@ def test_json_reports_every_change_in_a_stable_shape(tmp_path: Path) -> None:
         "local_settings",
         "claude_code_hooks",
         "antigravity_hooks",
+        "update_check_agent",
     ]
     for change in document["changes"]:
         assert set(change) == {"id", "action", "what", "path", "details", "done"}

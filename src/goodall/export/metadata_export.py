@@ -174,7 +174,7 @@ from goodall.capture.source_applications import AgentSession
 from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.derived_folders import EXPORT_MARKER_FILE_NAME
-from goodall.core.local_settings import read_local_settings
+from goodall.core.local_settings import ACCOUNT_MODES, read_local_settings
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.export import notes_and_mistakes
@@ -204,7 +204,11 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "15"
+METADATA_EXPORT_RULES_VERSION = "16"
+
+# The kind of failure local settings give when they are not there at all
+# (goodall.core.local_settings): goodall was never set up on this account.
+LOCAL_SETTINGS_MISSING = "local_settings_missing"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -300,8 +304,10 @@ class MetadataExportResult:
     # True when the records of the highlighted steps were asked for; `counts`
     # says how many the export holds, which may be none.
     asked_for_highlighted_records: bool = False
-    # The person's term list the words passed, when one was looked for
-    # (None when there is no record repo to hold one), and whether it is there.
+    # The person's term list the words passed, when words leave and one was
+    # looked for (None when there is no record repo to hold one), and
+    # whether it is there. `--json` gives its path as `term_list` only when
+    # it is there, and null otherwise: whether a term list was used.
     term_list: Path | None = None
     term_list_found: bool = False
     agent_apps_left_out: tuple[str, ...] = ()
@@ -351,6 +357,9 @@ class ReleasedTimeline:
     notes_and_mistakes: list[dict[str, object]] = field(default_factory=list)
     notes_and_mistakes_markdown: str = ""
     activity: dict[str, object] | None = None
+    # True when the records of the highlighted steps were asked for, so the
+    # README says what a `record` of null means even when none is carried.
+    records_asked_for: bool = False
 
     def as_json(self) -> dict[str, object]:
         """timeline.json's whole document."""
@@ -390,6 +399,12 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         return result
     terms: list[str] = []
     record_repo_or_none: Path | None = None
+    # Words leave only with an incident file (the person's own), the
+    # annotations or the records. Then they pass the person's term list,
+    # and one that is there and cannot be read stops the export, as
+    # `goodall export scout --redact` does: exporting without it would
+    # leave in the terms the person asked to have replaced.
+    words_leave = report is not None or request.notes_and_mistakes or request.highlighted_records
     if request.since is not None and request.until is not None and request.since > request.until:
         result.failures.append(range_backwards_failure(request.since, request.until))
         result.exit_code = exit_codes.USAGE_ERROR
@@ -407,7 +422,24 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         sessions_to_leave_out = goodall_started_session_ids(log_directory_or_none)
         if isinstance(sessions_to_leave_out, Failure):
             return failed(result, sessions_to_leave_out)
+        if words_leave:
+            # Damaged settings are not "no setup": the record repo they
+            # name may hold a term list, so exporting words without it could
+            # leave in what the person asked to have replaced.
+            damage = local_settings_damage()
+            if damage:
+                result.failures.extend(damage)
+                result.exit_code = exit_codes.ERROR
+                return result
         record_repo_or_none = record_repo_of_this_account()
+        if words_leave and record_repo_or_none is not None:
+            term_list = record_repo_or_none / TERM_LIST_FILE_NAME
+            try:
+                terms = read_term_list(term_list)
+            except (OSError, UnicodeDecodeError):
+                return failed(result, term_list_unreadable_failure(term_list))
+            result.term_list = term_list
+            result.term_list_found = term_list.exists()
         reading = read_preview(runner, clock, request, claude_family.claude_projects_folder(), sessions_to_leave_out)
     else:
         eval_reading = find_eval_for_work_blocks()
@@ -428,14 +460,12 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         try:
             terms = read_term_list(term_list)
         except (OSError, UnicodeDecodeError):
-            # Words leave only with an incident file, the annotations or the
-            # records: then exporting without the terms the person listed
-            # would leave in what they asked to have replaced.
-            if report is not None or request.notes_and_mistakes or request.highlighted_records:
+            if words_leave:
                 return failed(result, term_list_unreadable_failure(term_list))
             terms = []
-        result.term_list = term_list
-        result.term_list_found = term_list.exists()
+        if words_leave:
+            result.term_list = term_list
+            result.term_list_found = term_list.exists()
         reading = read_eval(runner, clock, record_repo, log_directory)
     if isinstance(reading, Failure):
         return failed(result, reading)
@@ -489,20 +519,6 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             gathered = notes_and_mistakes.gather(record_repo_or_none)
         if gathered.unreadable:
             result.warnings.append(notes_or_mistakes_left_out_warning(gathered.unreadable))
-    if (gathered.recorded or request.highlighted_records) and request.is_preview and record_repo_or_none is not None:
-        # A preview has no eval, so it reads no term list for the person's
-        # incident words. Notes and mistakes come from a record repo, whose
-        # term list is the person's own list of what to replace in them,
-        # and in the records of the highlighted steps. One that is there
-        # and cannot be read stops the export, as `goodall export scout
-        # --redact` does.
-        term_list = record_repo_or_none / TERM_LIST_FILE_NAME
-        try:
-            terms = read_term_list(term_list)
-        except (OSError, UnicodeDecodeError):
-            return failed(result, term_list_unreadable_failure(term_list))
-        result.term_list = term_list
-        result.term_list_found = term_list.exists()
     redactor = Redactor(terms)
     recorded_counts = (
         gathered.count_of(notes_and_mistakes.KIND_NOTE),
@@ -513,6 +529,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
     in_other_sessions: frozenset[int] = frozenset()
     if request.highlighted_records:
         result.asked_for_highlighted_records = True
+        released.records_asked_for = True
         records_carried, in_other_sessions = carry_highlighted_records(
             report, header_entries, reading.folders, released, redactor, result
         )
@@ -695,6 +712,24 @@ def record_repo_of_this_account() -> Path | None:
     if isinstance(settings_reading, list):
         return None
     return settings_reading.record_repo.path
+
+
+def local_settings_damage() -> list[Failure]:
+    """The failures of local settings that are there and cannot be used; empty when they are fine or there are none.
+
+    Settings that are not there mean goodall was never set up to record on
+    this account, and a preview needs none. Settings that are there and
+    cannot be read or checked are another matter: each failure says what
+    to fix, and the record repo they name may hold the person's term list.
+    """
+    settings_reading = read_local_settings()
+    if not isinstance(settings_reading, list):
+        return []
+    damage = []
+    for failure in settings_reading:
+        if failure.kind != LOCAL_SETTINGS_MISSING:
+            damage.append(failure)
+    return damage
 
 
 def time_shown_for(report: IncidentReport | None, of_history: bool) -> TimeShown:
@@ -1046,6 +1081,7 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
                 "started_at": minute_of(work_block.started_at),
                 "ended_at": minute_of(work_block.ended_at),
                 "end_state": work_block.end_state,
+                "account_mode": work_block.account_mode,
             }
         )
 
@@ -1358,6 +1394,8 @@ def released_problems(released: ReleasedTimeline) -> list[str]:
     for work_block in released.work_blocks:
         if work_block["end_state"] is not None and work_block["end_state"] not in END_STATES:
             problems.add("a work block's end_state is not on its list")
+        if work_block["account_mode"] is not None and work_block["account_mode"] not in ACCOUNT_MODES:
+            problems.add("a work block's account_mode is not on its list")
     for recorded in released.notes_and_mistakes:
         if recorded["kind"] not in notes_and_mistakes.RECORDED_KINDS:
             problems.add("a note or mistake's kind is not on its list")
@@ -1484,6 +1522,7 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
             released.notes_and_mistakes_markdown,
             released.activity is not None,
             holds_records_of_highlighted_steps(released),
+            released.records_asked_for,
         )
         (building / README_FILE_NAME).write_text(readme, encoding="utf-8")
         marker = {
@@ -1535,6 +1574,7 @@ def readme_text(
     notes_and_mistakes_markdown: str = "",
     holds_activity: bool = False,
     holds_records: bool = False,
+    records_asked_for: bool = False,
 ) -> str:
     """The README.md that travels with the export: the evidence header, what is in it, and what it can still reveal.
 
@@ -1546,7 +1586,10 @@ def readme_text(
     says exactly which text the export holds, and that it holds no other.
     `holds_records` is true in the tier that carries the highlighted steps'
     records: then what it says the export does not hold is said of the
-    steps outside the highlights.
+    steps outside the highlights. `records_asked_for` is true whenever
+    `--highlighted-records` was asked for: then the README says what a
+    `record` of null means, even when no highlighted step has a record,
+    since every highlighted entry then has the key.
     """
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
@@ -1621,13 +1664,17 @@ def readme_text(
             "prompt, a reply, the agent's reasoning, a tool call with its input, or a tool's result), after "
             "redaction. Of the record, only those words are carried, with what says which they are (its type, a "
             "message's role, whether a result was an error): its own ids, the tool's own name, its times to the "
-            "second and everything else in it are not.\n\n"
-            "A highlighted step has `record` set to null when this export does not carry its words: a step of "
+            "second and everything else in it are not.\n"
+        )
+    if records_asked_for:
+        records_in_it += (
+            "\nA highlighted step has `record` set to null when this export does not carry its words: a step of "
             "another session that a highlight's stretch of time covers, which stays metadata only; a compaction, "
-            "whose words retell other steps; a copy of another session's step; a step from ActivityWatch, or one of "
-            "your notes or marked mistakes, whose words never leave this way; and a step whose raw record could not "
-            "be read, or has changed since goodall's timeline read it. No step outside the highlights has a "
-            "`record`.\n"
+            "whose words retell other steps; a copy of another session's step; an attachment Claude Code added to "
+            "a session (a CLAUDE.md it read, a file's contents, a task's output), unless it is a prompt you queued "
+            "while the agent was busy; a step from ActivityWatch, or one of your notes or marked mistakes, whose "
+            "words never leave this way; and a step whose raw record could not be read, or has changed since "
+            "goodall's timeline read it. No step outside the highlights has a `record`.\n"
         )
     # The list under "What is not in it" is about the sessions and the
     # records. Words the person wrote themselves may name anything, and
@@ -2063,6 +2110,9 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         evidence = None
         if result.evidence is not None:
             evidence = result.evidence.as_json()
+        term_list = None
+        if result.term_list is not None and result.term_list_found:
+            term_list = str(result.term_list)
         terminal.write_json(
             {
                 "exported": result.folder is not None,
@@ -2071,6 +2121,7 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
                 "counts": result.counts,
                 "rule_versions": rule_versions,
                 "evidence": evidence,
+                "term_list": term_list,
                 "warnings": warnings,
                 "failures": failures,
             }

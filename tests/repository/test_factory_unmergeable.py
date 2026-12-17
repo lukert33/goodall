@@ -152,6 +152,43 @@ def test_a_new_head_commit_that_is_still_broken_is_sent_back_again(workspace: Fa
     assert len(send_backs(workspace)) == 2
 
 
+def test_a_conflict_sends_back_an_issue_whose_attempts_are_used_instead_of_parking_it(
+    workspace: FactoryWorkspace,
+) -> None:
+    # goodall-jjxv: a conflict comes from other work merging into the base, not from a failed attempt,
+    # and AGENTS.md says a seat fixes one at once, so it must not wait on the owner.
+    workspace.set_metadata("goodall-aaa", factory_attempts="2")
+    add_pull_request(workspace, mergeable="CONFLICTING")
+
+    workspace.factory("tick")
+
+    assert "parked" not in workspace.labels("goodall-aaa")
+    assert len(send_backs(workspace)) == 1
+
+
+def test_taking_an_issue_sent_back_for_a_conflict_alone_does_not_count_an_attempt(workspace: FactoryWorkspace) -> None:
+    workspace.set_metadata("goodall-aaa", factory_attempts="2")
+    add_pull_request(workspace, mergeable="CONFLICTING")
+    workspace.factory("tick")
+
+    session = workspace.metadata("goodall-seat-capture")["factory_session"]
+    taken = workspace.factory("take", "goodall-aaa", "--seat", "capture", "--session", session)
+
+    assert taken.returncode == 0, taken.stderr
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "2"
+    assert "factory_conflict_send_back" not in workspace.metadata("goodall-aaa")
+
+
+def test_failed_gates_still_park_an_issue_whose_attempts_are_used(workspace: FactoryWorkspace) -> None:
+    workspace.set_metadata("goodall-aaa", factory_attempts="2")
+    add_pull_request(workspace, mergeable="CONFLICTING", statusCheckRollup=FAILING)
+
+    workspace.factory("tick")
+
+    assert "parked" in workspace.labels("goodall-aaa")
+    assert send_backs(workspace) == []
+
+
 def test_a_mergeable_state_github_has_not_worked_out_is_not_a_conflict(workspace: FactoryWorkspace) -> None:
     add_pull_request(workspace, mergeable="UNKNOWN")
 

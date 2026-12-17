@@ -34,13 +34,16 @@ from antigravity_history import (
     write_antigravity_conversation,
 )
 from claude_code_history import (
+    RecordWriter,
     SyntheticHistory,
+    encoded_project_folder_name,
     make_repository,
     resume_as_a_person,
     set_modification_time,
     set_up_goodall,
     timestamp_text,
     write_goodall_started_record,
+    write_session,
     write_synthetic_history,
 )
 from goodall.capture import backfill_inventory, codex_family
@@ -228,6 +231,63 @@ def test_a_desktop_session_whose_transcript_is_still_there_is_not_called_gone(hi
     document = backfill_json([])
 
     assert repositories_by_path(document)[str(example_app(history))]["transcript_gone_session_count"] == 0
+
+
+def point_desktop_session_at(history: SyntheticHistory, session_id: str) -> None:
+    """Make the desktop app's one session file name `session_id` in place of the session whose transcript is gone."""
+    desktop_session_file = history.sessions["transcript_missing"].desktop_session_file
+    assert desktop_session_file is not None
+    metadata = json.loads(desktop_session_file.read_text(encoding="utf-8"))
+    metadata["cliSessionId"] = session_id
+    desktop_session_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+
+def test_a_session_whose_project_folder_cannot_be_read_is_not_called_gone(history: SyntheticHistory) -> None:
+    transcript = history.sessions["first_worktree"].transcript
+    assert transcript is not None
+    point_desktop_session_at(history, history.sessions["first_worktree"].id)
+    project_folder = transcript.parent
+    project_folder.chmod(0o000)
+    try:
+        document = backfill_json([])
+    finally:
+        project_folder.chmod(0o700)
+
+    for repository in document["repositories"]:
+        assert repository["transcript_gone_session_count"] == 0
+    assert any(str(project_folder) in problem for problem in document["problems"])
+
+
+def test_a_session_folder_left_with_no_transcript_is_called_gone_when_the_desktop_app_names_it(
+    history: SyntheticHistory,
+) -> None:
+    # Seen on a real Mac (goodall-98y5): a session's folder holding only
+    # tool-results/, with no <id>.jsonl beside it or anywhere else.
+    missing_id = history.sessions["transcript_missing"].id
+    project_folder = history.projects_folder / encoded_project_folder_name(example_app(history))
+    (project_folder / missing_id / "tool-results").mkdir(parents=True)
+
+    document = backfill_json([])
+
+    assert repositories_by_path(document)[str(example_app(history))]["transcript_gone_session_count"] == 1
+
+
+def test_a_subagents_folder_that_cannot_be_read_is_a_warning_naming_it(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    subagents_folder = transcript.parent / history.sessions["second_repository"].id / "subagents"
+    subagents_folder.mkdir(parents=True)
+    subagents_folder.chmod(0o000)
+    try:
+        exit_code, _, standard_error = run_goodall(["backfill", "--dry-run"])
+        document = backfill_json([])
+    finally:
+        subagents_folder.chmod(0o700)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "WARN" in standard_error
+    assert len(document["problems"]) == 1
+    assert str(subagents_folder) in document["problems"][0]
 
 
 # ---------------------------------------------------------------------------
@@ -492,6 +552,70 @@ def test_a_session_goodall_started_is_left_out_and_counted(
     assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 3
     assert document["goodall_started_session_count"] == 1
     assert document["found"]["session_count"] == 4
+
+
+def make_fork_of(parent_id: str, parent_transcript: Path, fork_id: str) -> Path:
+    """Write the transcript `claude --resume <parent> --fork-session` writes: the parent's lines, under a new id.
+
+    Each copied line takes the fork's session id, and the copied assistant
+    line gains `requestSessionId` naming the parent (Beads memory
+    claude-fork-session-transcript-2026-12-16).
+    """
+    fork_lines = []
+    for line in parent_transcript.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        record["sessionId"] = fork_id
+        if record.get("type") == "assistant":
+            record["requestSessionId"] = parent_id
+        fork_lines.append(json.dumps(record))
+    fork_transcript = parent_transcript.parent / f"{fork_id}.jsonl"
+    fork_transcript.write_text("\n".join(fork_lines) + "\n", encoding="utf-8")
+    return fork_transcript
+
+
+def test_a_fork_of_a_session_goodall_started_is_left_out_and_counted_with_goodalls_own(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+
+    def one_prompt_no_tools(writer: RecordWriter) -> None:
+        # Not typed_prompt: that marks a person's prompt, and goodall's run has none.
+        writer.add("user", {"role": "user", "content": "Summarize this synthetic work block."})
+        writer.reply("A synthetic summary.")
+
+    # Goodall's own run is one prompt with tools off; only such an opening bears out a fork (forked_from).
+    goodall_session = write_session(
+        history.projects_folder,
+        "abcdef12-3456-4789-8abc-def123456789",
+        history.sessions["second_worktree"].cwd,
+        "sdk-cli",
+        history.sessions["second_worktree"].first_at,
+        fill=one_prompt_no_tools,
+    )
+    assert goodall_session.transcript is not None
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    make_fork_of(goodall_session.id, goodall_session.transcript, "99999999-9999-4999-8999-999999999999")
+
+    document = backfill_json([])
+
+    assert document["goodall_started_session_count"] == 2
+    # Neither goodall's run nor its fork is counted: the history's own sessions are what is left.
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 4
+    assert document["found"]["session_count"] == 5
+
+
+def test_a_fork_of_a_session_the_person_worked_in_is_kept(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_goodall_settings(history, monkeypatch)
+    person_session = history.sessions["main_checkout"]
+    assert person_session.transcript is not None
+    make_fork_of(person_session.id, person_session.transcript, "99999999-9999-4999-8999-999999999999")
+
+    document = backfill_json([])
+
+    assert document["goodall_started_session_count"] == 0
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 5
 
 
 def test_a_session_goodall_started_that_a_person_resumed_is_kept_whole(

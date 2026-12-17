@@ -1,0 +1,34 @@
+<!doctype html>
+<!--
+The page `goodall update --page` opens for a goodall installed for every account (goodall-oxkk.6).
+goodall.surfaces.update_page fills in its marked places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.surfaces.pages), the newest version and the commands an administrator runs.
+
+It has no script, no form, no button and no link, and its Content-Security-Policy lets it load nothing: it only shows
+words, because an administrator, and not this page, installs the update (ADR 0022).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: an update is available</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only this page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 16px; }
+  .card pre { margin: 0; overflow-x: auto; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<main class="wrap">
+  <h1>Goodall <!--GOODALL_UPDATE_VERSION--> is out</h1>
+  <p>Goodall is installed for every account on this Mac, so an administrator has to update it. In Terminal, they go to the goodall folder they installed from and run these commands.</p>
+  <div class="card">
+<pre><code><!--GOODALL_UPDATE_COMMANDS--></code></pre>
+  </div>
+</main>
+</body>
+</html>

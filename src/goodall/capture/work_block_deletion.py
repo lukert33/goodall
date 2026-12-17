@@ -414,7 +414,14 @@ def linked_folder_problems(plan: DeletionPlan, log_directory: Path) -> list[str]
 def plan_agent_sessions(
     plan: DeletionPlan, log_directory: Path, other_work_blocks: list[records.WorkBlockRecord]
 ) -> None:
-    """Find the work block's agent sessions, their copies, and the other work blocks that share them."""
+    """Find the work block's agent sessions, their copies, and the other work blocks that share them.
+
+    A fork a person made of a session goodall started has no record of
+    goodall's, so it is found here as the person's, but copying kept it
+    apart with goodall's sessions (agent_session_copies.is_fork_of_goodall_started_session).
+    So the copies kept apart are searched too, for any session no record
+    names, and its places there are deleted with the rest.
+    """
     record = plan.work_block.record
     assert record.ended_at is not None
     copy_still_waiting = agent_session_copies.note_file(log_directory, record.id).exists()
@@ -433,12 +440,20 @@ def plan_agent_sessions(
         # deleted while that problem stands, so a session of goodall's that
         # this set misses is never deleted as the person's.
         pass
+    apart_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
     found_by_family: dict[str, dict[str, AgentSession | None]] = {}
     for app_family in agent_session_copies.APP_FAMILIES:
         found: dict[str, AgentSession | None] = {}
         copied = app_family.find_copied_agent_sessions(log_directory)
         plan.problems.extend(copied.problems)
         add_sessions_inside(plan, app_family, copied.agent_sessions, record, found)
+        copied_apart = app_family.find_copied_agent_sessions(apart_root)
+        plan.problems.extend(copied_apart.problems)
+        forks = []
+        for copied_session in copied_apart.agent_sessions:
+            if copied_session.id not in goodall_started:
+                forks.append(copied_session)
+        add_sessions_inside(plan, app_family, forks, record, found)
         if copy_still_waiting:
             originals = app_family.find_agent_sessions(log_directory)
             plan.problems.extend(originals.problems)
@@ -461,6 +476,8 @@ def plan_agent_sessions(
         for agent_session_id, agent_session in sorted(found_by_family[app_family.name].items()):
             try:
                 places = app_family.copied_places(log_directory, agent_session_id)
+                # A fork's copy kept apart; nothing else of the person's is there.
+                places += app_family.copied_places(apart_root, agent_session_id)
             except OSError as error:
                 plan.problems.append(
                     f"The copies of {app_family.name} agent session {agent_session_id}: {describe_error(error)}."

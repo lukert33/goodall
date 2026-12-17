@@ -32,7 +32,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   `factory_comments_before`, the issues the session took in
   `factory_taken`, and a request to hand off in `factory_handoff_asked`),
   and how many times an issue has been tried is written on the issue
-  (`factory_attempts`). So a loop that dies, or a run that is stopped,
+  (`factory_attempts`; a take after a send-back for a conflict alone is
+  not counted, `CONFLICT_SEND_BACK_KEY`). So a loop that dies, or a run that is stopped,
   loses nothing.
 - An agent session runs in Claude Code's print mode (`claude -p`), so it
   ends when the agent stops. The repository's hooks wake the seat when it
@@ -225,6 +226,10 @@ API_RETRY_KEY = "factory_api_retry_of"
 # numbers a folder past any an earlier attempt left on this Mac (`first_free_number`), and a leftover
 # folder is not a failure (goodall-r0ts). An issue taken before this key existed has the count instead.
 WORKTREE_NUMBER_KEY = "factory_worktree_number"
+# Set on an issue sent back only because its pull request conflicts with its base (goodall-jjxv). Other
+# work merging into the base caused the conflict, not a failed attempt, so the `take` that follows does not
+# raise `factory_attempts`, and clears this key. A send-back for anything else clears it too.
+CONFLICT_SEND_BACK_KEY = "factory_conflict_send_back"
 
 
 class RunnerProblem(Exception):
@@ -1435,7 +1440,10 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         return take_for_triage(seat_key, session, issue, in_flight)
     branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
     retrying_after_api_error = API_RETRY_KEY in metadata_of(issue)
+    fixing_a_conflict = CONFLICT_SEND_BACK_KEY in metadata_of(issue)
     attempt = attempts_so_far(issue) + 1
+    # The count that parks an issue (`ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED`) leaves out a conflict fix.
+    counted_attempts = attempts_so_far(issue) if fixing_a_conflict else attempt
     if retrying_after_api_error:
         # The attempt that ended on the API error was not counted, so its folder is reused under its number.
         worktree_number = worktree_number_of(issue) if WORKTREE_NUMBER_KEY in metadata_of(issue) else attempt
@@ -1446,7 +1454,7 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     # is in progress and recorded as taken; a prune that ran between making it and claiming removed it.
     stamps = [
         "--set-metadata",
-        f"factory_attempts={attempt}",
+        f"factory_attempts={counted_attempts}",
         "--set-metadata",
         f"{WORKTREE_NUMBER_KEY}={worktree_number}",
         "--set-metadata",
@@ -1454,6 +1462,8 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     ]
     if retrying_after_api_error:
         stamps += ["--unset-metadata", API_RETRY_KEY]
+    if fixing_a_conflict:
+        stamps += ["--unset-metadata", CONFLICT_SEND_BACK_KEY]
     if "factory_feedback_seen_at" not in metadata_of(issue):
         # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
@@ -1491,10 +1501,10 @@ def give_back_the_claim(seat_key: str, in_flight: InFlight, issue: dict[str, obj
     issue_id = str(issue.get("id"))
     earlier_metadata = metadata_of(issue)
     undo = ["update", issue_id, "--status", earlier_status, "--unset-metadata", TAKEN_FOR_KEY]
-    for key in ["factory_attempts", WORKTREE_NUMBER_KEY, API_RETRY_KEY]:
+    for key in ["factory_attempts", WORKTREE_NUMBER_KEY, API_RETRY_KEY, CONFLICT_SEND_BACK_KEY]:
         if key in earlier_metadata:
             undo += ["--set-metadata", f"{key}={earlier_metadata[key]}"]
-        elif key != API_RETRY_KEY:
+        elif key not in [API_RETRY_KEY, CONFLICT_SEND_BACK_KEY]:
             undo += ["--unset-metadata", key]
     seat.bd_or_problem(undo)
     set_seat_metadata(seat_key, {"factory_taken": ",".join(in_flight.taken)})

@@ -16,6 +16,7 @@ from goodall.export.scout_additions import (
     NOTE_PROSE_LEFT_OUT,
     AddedEvent,
     event_for_note,
+    event_for_work_block,
     gather_additions,
 )
 
@@ -124,6 +125,56 @@ def test_a_session_in_two_work_blocks_lists_both_and_names_neither_alone(tmp_pat
     assert metadata["goodall_workstream"] is None
     assert sorted(metadata["goodall_workstreams"]) == ["engineering", "research"]
     assert metadata["goodall_contributor_id"] == "ada-lovelace"
+
+
+def test_every_transcript_says_the_account_mode_its_work_blocks_were_recorded_in(tmp_path: Path) -> None:
+    # ADR 0021: a work block recorded in a person's own account is a real
+    # eval, and every export says so. A record written before goodall wrote
+    # the account mode was recorded in a dedicated eval account.
+    copy_fixture_as_session("typed_prompts.jsonl", tmp_path / "logs")
+    record_repo = tmp_path / "records"
+    mixed = records.build_work_block_record(
+        "ada-lovelace",
+        "research",
+        datetime(2026, 11, 16, 9, tzinfo=UTC),
+        MACHINE,
+        claude_session_ids=[SESSION],
+        account_mode="mixed",
+    )
+    unsaid = records.build_work_block_record(
+        "ada-lovelace", "research", datetime(2026, 11, 16, 14, tzinfo=UTC), MACHINE
+    )
+    write_record(record_repo, mixed)
+    write_record(record_repo, unsaid)
+
+    additions = gather_additions(record_repo, tmp_path / "logs", "goodall-pilot")
+
+    session_metadata = additions.claude_sessions[SESSION].metadata
+    assert session_metadata["goodall_account_mode"] == "mixed"
+    assert session_metadata["goodall_account_modes"] == ["mixed"]
+    modes = []
+    for transcript in additions.work_block_transcripts:
+        modes.append(transcript.metadata["goodall_account_mode"])
+    assert modes == ["mixed", "dedicated"]
+    assert additions.outside_work_blocks.metadata["goodall_account_mode"] is None
+    assert additions.outside_work_blocks.metadata["goodall_account_modes"] == []
+
+
+def test_an_account_mode_off_its_list_is_in_no_transcripts_metadata(tmp_path: Path) -> None:
+    record_repo = tmp_path / "records"
+    # Reading a record does not check value lists, so a hand-edited file can say anything.
+    recorded = records.build_work_block_record(
+        "ada-lovelace", "research", datetime(2026, 11, 16, 9, tzinfo=UTC), MACHINE, account_mode="mixed"
+    )
+    write_record(record_repo, recorded)
+    path = record_repo / records.relative_path_for(recorded)
+    path.write_text(path.read_text().replace('"mixed"', '"SYNTHETIC my own Mac"'))
+
+    additions = gather_additions(record_repo, tmp_path / "logs", "goodall-pilot")
+
+    [transcript] = additions.work_block_transcripts
+    assert transcript.metadata["goodall_account_mode"] is None
+    assert transcript.metadata["goodall_account_modes"] == []
 
 
 def test_a_work_block_fix_decides_the_workstream_the_export_shows(tmp_path: Path) -> None:
@@ -314,6 +365,25 @@ def test_a_notes_event_keeps_its_moment_and_work_block_but_not_its_prose() -> No
     assert event.metadata["goodall_note_prose"] == NOTE_PROSE_LEFT_OUT
 
 
+def test_a_work_blocks_event_keeps_its_times_and_ids_but_not_its_machine_facts() -> None:
+    # goodall-5rj.5: the owner decided on 2026-11-17 that a work block's
+    # hostname never leaves before release; its other machine facts go with it.
+    started_at = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+    machine = records.MachineFacts("zq7-hostname", "zq7-macos", "zq7-goodall", "zq7-claude-code")
+    work_block = records.build_work_block_record(
+        "ada-lovelace", "research", started_at, machine, claude_session_ids=[SESSION]
+    )
+
+    event = event_for_work_block(work_block, "research")
+
+    assert "machine" not in event.fields["data"]
+    assert "zq7" not in repr(event)
+    assert event.timestamp == started_at
+    assert event.fields["data"]["id"] == work_block.id
+    assert event.fields["data"]["claude_session_ids"] == [SESSION]
+    assert event.fields["data"]["effective_workstream"] == "research"
+
+
 def write_lines(transcript: Path, lines: list[str]) -> None:
     transcript.parent.mkdir(parents=True, exist_ok=True)
     transcript.write_text("".join(lines))
@@ -378,3 +448,16 @@ def test_a_partial_copy_gives_only_the_actions_of_the_entries_the_first_file_lac
     assert kept_elsewhere.whole_file is False
     assert kept_elsewhere.line_numbers == frozenset({1, 2, 3, 4})
     assert first not in additions.kept_elsewhere
+
+
+def test_the_lines_goodall_cannot_read_are_named_by_transcript_and_line_number(tmp_path: Path) -> None:
+    log_directory = tmp_path / "logs"
+    lines = (FIXTURES / "permission_decisions.jsonl").read_text().splitlines(keepends=True)
+    session_file = log_directory / "transcripts" / "-work-a" / f"{SESSION}.jsonl"
+    subagent_file = log_directory / "transcripts" / "-work-a" / SESSION / "subagents" / "agent-1.jsonl"
+    write_lines(session_file, [lines[0], "[1]\n", "not json\n", *lines[1:], "[" * 1_000_000 + "]" * 1_000_000 + "\n"])
+    write_lines(subagent_file, lines)
+
+    additions = gather_additions(tmp_path / "records", log_directory, "goodall-pilot")
+
+    assert additions.unreadable_lines == {session_file: frozenset({2, 3, len(lines) + 3})}

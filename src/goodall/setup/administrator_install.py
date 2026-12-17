@@ -23,8 +23,11 @@ How it keeps its promises, and why:
   program on the Mac can read it: `-password -` and `-adminPassword -`
   make `sysadminctl` ask for each (sysadminctl -h).
 - `-adminUser` names this account, so `sysadminctl` asks for this account's
-  password and can give the new account a secure token on a Mac with
-  FileVault. Whether it does is not confirmed (Q79).
+  password. On a Mac with FileVault that does not give the new account a
+  secure token (Q79, read on a real Mac on 2026-12-16; sysadminctl warns
+  "No clear text password or interactive option was specified"), so the eval
+  account cannot unlock the disk at startup: another account unlocks it
+  first. What to do about that is goodall-nxxw.
 - The account is created as a standard account: `sysadminctl` makes an
   administrator only when given `-admin`, which goodall never passes.
 - Before anything runs, goodall checks that no account has the name, by

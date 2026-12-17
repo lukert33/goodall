@@ -13,8 +13,13 @@ from goodall.attribution.timeline_entries import RawRecordPointer, SourceEntries
 NINE = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
 TRANSCRIPT = RawRecordPointer("log_directory", PurePosixPath("transcripts/-Users-ada-work/session.jsonl"))
 EVENTS = RawRecordPointer("log_directory", PurePosixPath("activitywatch/20261116T100000.000000Z/events/window.json"))
+# Mixed, so that reading it back shows the account mode was written and not defaulted.
 WORK_BLOCK = TimelineWorkBlock(
-    NINE, NINE + timedelta(hours=1), "clean", RawRecordPointer("record_repo", PurePosixPath("work-blocks/one.json"))
+    NINE,
+    NINE + timedelta(hours=1),
+    "clean",
+    "mixed",
+    RawRecordPointer("record_repo", PurePosixPath("work-blocks/one.json")),
 )
 
 

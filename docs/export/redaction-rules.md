@@ -158,6 +158,10 @@ the export stops, writes nothing, and says to look in the term list.
   the Scout export's `--redact`, it stops when a term list is there and
   cannot be read, whenever it carries words, and an export of the
   highlighted steps' records with no term list says where one goes.
+- A work block's machine facts, its Mac's hostname among them, reach no
+  export, redacted or not, at any tier: they are left out before these
+  rules run, so no rule here has to find them (`scout-export.md` and
+  `metadata-export.md`).
 - The database's `goodall-export.json` holds
   `"redaction_policy_version": "0"`, beside `rules_versions`, and every
   transcript's metadata holds `goodall_redaction_policy_version`. An
