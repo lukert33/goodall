@@ -24,7 +24,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from redaction_corpus import CORPUS_SESSION, PLANTED_ITEMS, TERM_LIST_TEXT, corpus_transcript_entries
+from redaction_corpus import CORPUS_SESSION, PLANTED_ITEMS, TERM_LIST_TEXT, corpus_entry, corpus_transcript_entries
 from test_export_metadata import (
     BLOCK_END,
     PROMPT_TEXT,
@@ -213,9 +213,11 @@ def test_the_readme_and_the_header_name_the_tier_by_the_records_it_holds(
     assert (
         "A highlighted step has `record` set to null when this export does not carry its words: a step of another "
         "session that a highlight's stretch of time covers, which stays metadata only; a compaction, whose words "
-        "retell other steps; a copy of another session's step; a step from ActivityWatch, or one of your notes or "
-        "marked mistakes, whose words never leave this way; and a step whose raw record could not be read, or has "
-        "changed since goodall's timeline read it. No step outside the highlights has a `record`." in readme
+        "retell other steps; a copy of another session's step; an attachment Claude Code added to a session (a "
+        "CLAUDE.md it read, a file's contents, a task's output), unless it is a prompt you queued while the agent "
+        "was busy; a step from ActivityWatch, or one of your notes or marked mistakes, whose words never leave this "
+        "way; and a step whose raw record could not be read, or has changed since goodall's timeline read it. No "
+        "step outside the highlights has a `record`." in readme
     )
     assert "It holds only times" not in run.standard_output
     assert "redacted" in " ".join(run.standard_output.split())
@@ -563,3 +565,41 @@ def test_the_json_names_the_term_list_the_words_passed_or_null_when_none(corpus_
     assert json.loads(run.standard_output)["term_list"] == str(term_list)
     assert run_without.exit_code == exit_codes.SUCCESS, run_without.standard_error
     assert json.loads(run_without.standard_output)["term_list"] is None
+
+
+# ---------------------------------------------------------------------------
+# What `record: null` means
+
+
+def test_the_readme_says_what_a_null_record_means_even_when_no_highlighted_step_has_a_record(
+    corpus_home: Path, tmp_path: Path
+) -> None:
+    # An attachment Claude Code wrote for a CLAUDE.md it read: a step whose words never leave this way.
+    transcript = corpus_home / ".claude" / "projects" / "-Users-adalovelace-repos-pilot" / f"{CORPUS_SESSION}.jsonl"
+    memory = corpus_entry(
+        type="attachment",
+        uuid="corpus-memory",
+        timestamp="2026-11-16T10:00:00.000Z",
+        attachment={"type": "nested_memory", "path": "/made/up/CLAUDE.md", "content": "MADE-UP-MEMORY-WORDS"},
+    )
+    with transcript.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(memory) + "\n")
+    path = f"-Users-adalovelace-repos-pilot/{CORPUS_SESSION}.jsonl"
+    incident = write_highlight_file(tmp_path, "claude_projects", path, len(PLANTED_ITEMS) + 1)
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-15", "--until", "2026-11-17", "--incident", str(incident)]
+        + ["--highlighted-records", "--output", str(output), "--json"],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert [entry["record"] for entry in entries_with_records(exported_timeline(output))] == [None]
+    assert "MADE-UP-MEMORY-WORDS" not in everything_readable_in(output)
+    readme = " ".join((output / "README.md").read_text(encoding="utf-8").split())
+    assert "A highlighted step has `record` set to null when this export does not carry its words:" in readme
+    assert (
+        "an attachment Claude Code added to a session (a CLAUDE.md it read, a file's contents, a task's output), "
+        "unless it is a prompt you queued while the agent was busy;" in readme
+    )

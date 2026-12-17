@@ -357,6 +357,9 @@ class ReleasedTimeline:
     notes_and_mistakes: list[dict[str, object]] = field(default_factory=list)
     notes_and_mistakes_markdown: str = ""
     activity: dict[str, object] | None = None
+    # True when the records of the highlighted steps were asked for, so the
+    # README says what a `record` of null means even when none is carried.
+    records_asked_for: bool = False
 
     def as_json(self) -> dict[str, object]:
         """timeline.json's whole document."""
@@ -526,6 +529,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
     in_other_sessions: frozenset[int] = frozenset()
     if request.highlighted_records:
         result.asked_for_highlighted_records = True
+        released.records_asked_for = True
         records_carried, in_other_sessions = carry_highlighted_records(
             report, header_entries, reading.folders, released, redactor, result
         )
@@ -1515,6 +1519,7 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
             released.notes_and_mistakes_markdown,
             released.activity is not None,
             holds_records_of_highlighted_steps(released),
+            released.records_asked_for,
         )
         (building / README_FILE_NAME).write_text(readme, encoding="utf-8")
         marker = {
@@ -1566,6 +1571,7 @@ def readme_text(
     notes_and_mistakes_markdown: str = "",
     holds_activity: bool = False,
     holds_records: bool = False,
+    records_asked_for: bool = False,
 ) -> str:
     """The README.md that travels with the export: the evidence header, what is in it, and what it can still reveal.
 
@@ -1577,7 +1583,10 @@ def readme_text(
     says exactly which text the export holds, and that it holds no other.
     `holds_records` is true in the tier that carries the highlighted steps'
     records: then what it says the export does not hold is said of the
-    steps outside the highlights.
+    steps outside the highlights. `records_asked_for` is true whenever
+    `--highlighted-records` was asked for: then the README says what a
+    `record` of null means, even when no highlighted step has a record,
+    since every highlighted entry then has the key.
     """
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
@@ -1652,13 +1661,17 @@ def readme_text(
             "prompt, a reply, the agent's reasoning, a tool call with its input, or a tool's result), after "
             "redaction. Of the record, only those words are carried, with what says which they are (its type, a "
             "message's role, whether a result was an error): its own ids, the tool's own name, its times to the "
-            "second and everything else in it are not.\n\n"
-            "A highlighted step has `record` set to null when this export does not carry its words: a step of "
+            "second and everything else in it are not.\n"
+        )
+    if records_asked_for:
+        records_in_it += (
+            "\nA highlighted step has `record` set to null when this export does not carry its words: a step of "
             "another session that a highlight's stretch of time covers, which stays metadata only; a compaction, "
-            "whose words retell other steps; a copy of another session's step; a step from ActivityWatch, or one of "
-            "your notes or marked mistakes, whose words never leave this way; and a step whose raw record could not "
-            "be read, or has changed since goodall's timeline read it. No step outside the highlights has a "
-            "`record`.\n"
+            "whose words retell other steps; a copy of another session's step; an attachment Claude Code added to "
+            "a session (a CLAUDE.md it read, a file's contents, a task's output), unless it is a prompt you queued "
+            "while the agent was busy; a step from ActivityWatch, or one of your notes or marked mistakes, whose "
+            "words never leave this way; and a step whose raw record could not be read, or has changed since "
+            "goodall's timeline read it. No step outside the highlights has a `record`.\n"
         )
     # The list under "What is not in it" is about the sessions and the
     # records. Words the person wrote themselves may name anything, and
