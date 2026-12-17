@@ -209,6 +209,7 @@ class Mac:
     icon_started_at_sign_in: bool = False
     activitywatch_agent_loaded: bool = False
     update_check_agent_loaded: bool = False
+    update_check_bootout_fails: bool = False
     failing_path: Path | None = None
 
     def runner(self) -> FakeRunner:
@@ -249,6 +250,8 @@ class Mac:
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0 if self.update_check_agent_loaded else 113)
         if command.arguments[1:] == ["bootout", update_check_service]:
             assert self.update_check_agent_loaded
+            if self.update_check_bootout_fails:
+                return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=5, standard_error="Boot-out failed: 5")
             self.update_check_agent_loaded = False
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         service = f"gui/{os.getuid()}/{system_places.MENU_BAR_ICON_LABEL}"
@@ -922,3 +925,26 @@ def test_the_plan_names_the_update_check_launch_agent_and_removes_nothing(tmp_pa
     assert f"launchctl bootout gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}" in run.screen
     assert agent_file.exists()
     assert mac.update_check_agent_loaded
+
+
+def test_teardown_that_cannot_unload_the_update_check_launch_agent_keeps_it_and_says_to_run_it_again(
+    tmp_path: Path,
+) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = system_places.update_check_agent_file()
+    mac = Mac(update_check_agent_loaded=True, update_check_bootout_fails=True)
+
+    run = run_goodall(["teardown", "--remove-setup"], mac)
+
+    assert run.exit_code == exit_codes.ERROR
+    # The file stays, so the next run finds the LaunchAgent and unloads it again.
+    assert agent_file.exists()
+    assert mac.update_check_agent_loaded
+    assert "update check launchagent" in run.errors.lower()
+    assert "again" in run.errors
+
+    mac.update_check_bootout_fails = False
+    again = run_goodall(["teardown", "--remove-setup"], mac)
+    assert again.exit_code == exit_codes.SUCCESS, again.screen
+    assert not agent_file.exists()
+    assert not mac.update_check_agent_loaded
