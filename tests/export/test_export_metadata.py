@@ -471,7 +471,13 @@ def test_an_eval_export_goes_to_the_log_directorys_exports_folder_with_its_work_
     document = exported_timeline(output)
     assert document["made_from"] == "eval"
     assert document["work_blocks"] == [
-        {"id": "work-block-1", "started_at": "2026-11-16T09:30Z", "ended_at": "2026-11-16T10:30Z", "end_state": "clean"}
+        {
+            "id": "work-block-1",
+            "started_at": "2026-11-16T09:30Z",
+            "ended_at": "2026-11-16T10:30Z",
+            "end_state": "clean",
+            "account_mode": "dedicated",
+        }
     ]
     entries = entries_of(document)
     assert entries
@@ -482,6 +488,32 @@ def test_an_eval_export_goes_to_the_log_directorys_exports_folder_with_its_work_
         assert entry["project"] is None
     # 09:35:07, :17, :27 and :37 are all cut to 09:35.
     assert {entry["started_at"] for entry in entries} == {"2026-11-16T09:35Z"}
+
+
+def test_an_eval_export_says_each_work_block_was_recorded_in_a_mixed_account(eval_account: EvalAccount) -> None:
+    # ADR 0021: a work block recorded in a person's own account is a real
+    # eval, and the export says so, so a reader can weigh it.
+    settings_file = Path(os.environ["GOODALL_CONFIG_DIR"]) / "local-settings.toml"
+    settings_file.write_text(settings_file.read_text() + 'account_mode = "mixed"\n')
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    stop = run_goodall(["stop"], fake_runner(), BLOCK_END)
+    assert stop.exit_code == 0, stop.standard_error
+
+    run = run_goodall(["export", "metadata"], fake_runner(), BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(eval_account.log_directory / "exports" / "metadata")
+    assert document["work_blocks"] == [
+        {
+            "id": "work-block-1",
+            "started_at": "2026-11-16T09:30Z",
+            "ended_at": "2026-11-16T10:30Z",
+            "end_state": "clean",
+            "account_mode": "mixed",
+        }
+    ]
 
 
 def test_telemetrys_account_details_appear_nowhere_in_an_eval_export(eval_account: EvalAccount) -> None:
@@ -1264,7 +1296,14 @@ def test_an_activity_export_holds_the_time_by_application_and_away_inside_the_wo
     ]
     # The work block whose activity it holds is listed, so a gap between work blocks is not read as time away.
     assert document["work_blocks"] == [
-        {"id": "work-block-1", "started_at": "2026-12-01T09:00Z", "ended_at": "2026-12-01T10:00Z", "end_state": "clean"}
+        {
+            "id": "work-block-1",
+            "started_at": "2026-12-01T09:00Z",
+            "ended_at": "2026-12-01T10:00Z",
+            "end_state": "clean",
+            # Its record was written without an account mode, so it counts as dedicated.
+            "account_mode": "dedicated",
+        }
     ]
     assert json.loads(run.standard_output)["counts"]["activity_days"] == 1
 
@@ -1383,4 +1422,4 @@ def test_the_readme_says_the_activity_covers_only_the_work_blocks_and_the_steps_
     assert "is not time away" not in readme
     assert "was not recorded" not in readme
     assert f"- metadata_export_rules_version: {METADATA_EXPORT_RULES_VERSION}" in (output / "README.md").read_text()
-    assert METADATA_EXPORT_RULES_VERSION == "14"
+    assert METADATA_EXPORT_RULES_VERSION == "15"

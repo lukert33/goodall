@@ -99,6 +99,7 @@ from goodall.attribution.human_activity import (
     merge_repeated_interruptions,
 )
 from goodall.attribution.session_words import PERSONS_PROMPT_KINDS, SLASH_COMMAND
+from goodall.attribution.timeline_records import account_mode_of
 from goodall.capture import records
 from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
 from goodall.core.terminal import Failure
@@ -109,7 +110,7 @@ from goodall.export.sessions_given import SessionGiven
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "7"
+EXPORT_RULES_VERSION = "8"
 
 # What `goodall_note_prose` says on every note's event: its prose is not in
 # the export (ADR 0031). A redaction policy may later add other values.
@@ -551,17 +552,21 @@ def session_additions(
     work_block_ids = []
     session_workstreams: list[str] = []
     contributor_ids: list[str] = []
+    account_modes: list[str] = []
     for work_block in work_blocks:
         work_block_ids.append(work_block.id)
         add_once(session_workstreams, workstreams[work_block.id])
         add_once(contributor_ids, work_block.contributor_id)
+        account_mode = account_mode_of(work_block)
+        if account_mode is not None:
+            add_once(account_modes, account_mode)
 
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
         "goodall_transcript_kind": "claude_code",
         "goodall_claude_session_id": session_id,
     }
-    metadata.update(work_block_metadata(work_block_ids, session_workstreams, contributor_ids))
+    metadata.update(work_block_metadata(work_block_ids, session_workstreams, contributor_ids, account_modes))
     metadata.update(
         {
             "goodall_human_entries": entries_by_label["human"],
@@ -584,14 +589,14 @@ def session_additions(
 
 
 def work_block_metadata(
-    work_block_ids: list[str], workstreams: list[str], contributor_ids: list[str]
+    work_block_ids: list[str], workstreams: list[str], contributor_ids: list[str], account_modes: list[str]
 ) -> dict[str, Any]:
     """The metadata saying which work blocks a transcript belongs to.
 
     `goodall_work_block_id` is the one work block when there is exactly one, and
     None otherwise, so that the everyday filter is a plain comparison. The
     lists hold every one, for a Claude session resumed in a later work block.
-    Workstream and contributor follow the same pattern.
+    Workstream, contributor and account mode follow the same pattern.
     """
     return {
         "goodall_work_block_id": only_value(work_block_ids),
@@ -600,7 +605,21 @@ def work_block_metadata(
         "goodall_workstreams": workstreams,
         "goodall_contributor_id": only_value(contributor_ids),
         "goodall_contributor_ids": contributor_ids,
+        "goodall_account_mode": only_value(account_modes),
+        "goodall_account_modes": account_modes,
     }
+
+
+def known_account_modes(work_block: records.WorkBlockRecord) -> list[str]:
+    """The work block's account mode as a list of one, or none when its record holds a value off the list.
+
+    The record itself is left as it was: its event's data still shows what
+    the file says.
+    """
+    account_mode = account_mode_of(work_block)
+    if account_mode is None:
+        return []
+    return [account_mode]
 
 
 def version_metadata(versions: dict[str, str]) -> dict[str, Any]:
@@ -794,7 +813,9 @@ def work_block_transcript(
         "goodall_transcript_kind": "work_block",
         "goodall_claude_session_id": None,
     }
-    metadata.update(work_block_metadata([work_block.id], [workstream], [work_block.contributor_id]))
+    metadata.update(
+        work_block_metadata([work_block.id], [workstream], [work_block.contributor_id], known_account_modes(work_block))
+    )
     metadata.update(
         {
             "goodall_started_at": format_timestamp(work_block.started_at),
@@ -833,7 +854,7 @@ def outside_work_blocks_transcript(
         "goodall_transcript_kind": "outside_work_blocks",
         "goodall_claude_session_id": None,
     }
-    metadata.update(work_block_metadata([], [], contributor_ids))
+    metadata.update(work_block_metadata([], [], contributor_ids, []))
     metadata["goodall_notes"] = len(notes)
     metadata.update(version_metadata(versions))
     return GoodallTranscript(

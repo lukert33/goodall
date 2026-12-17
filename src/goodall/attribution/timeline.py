@@ -35,7 +35,8 @@ every column's allowed values):
   and a quoted mistake's commit id are the only text in the file that is
   not from a fixed list.
 - `work_blocks`: one row for each ended work block: when it started and
-  ended, how it ended, and the pointer to its record.
+  ended, how it ended, the account mode it was recorded in, and the
+  pointer to its record.
 - `entries`: one row for each entry, in time order. `ended_at` is
   `started_at` plus the duration, kept so that "everything that overlaps
   this work block" is one comparison. A unique index holds every entry to
@@ -111,7 +112,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "8"
+SCHEMA_VERSION = "10"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
@@ -133,6 +134,7 @@ CREATE TABLE work_blocks (
     started_at TEXT NOT NULL,
     ended_at TEXT NOT NULL,
     end_state TEXT,
+    account_mode TEXT,
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id)
 );
 CREATE TABLE entries (
@@ -472,11 +474,13 @@ def insert_everything(
     work_block_numbers: dict[RawRecordPointer, int | None] = {}
     for work_block in work_blocks:
         cursor = connection.execute(
-            "INSERT INTO work_blocks (started_at, ended_at, end_state, raw_record_id) VALUES (?, ?, ?, ?)",
+            "INSERT INTO work_blocks (started_at, ended_at, end_state, account_mode, raw_record_id) "
+            "VALUES (?, ?, ?, ?, ?)",
             (
                 format_time(work_block.started_at),
                 format_time(work_block.ended_at),
                 work_block.end_state,
+                work_block.account_mode,
                 raw_record_number(work_block.raw_record),
             ),
         )
@@ -570,16 +574,19 @@ def read_work_blocks(timeline_file: Path) -> list[TimelineWorkBlock]:
     connection = open_to_read(timeline_file)
     try:
         rows = connection.execute(
-            "SELECT work_blocks.started_at, work_blocks.ended_at, end_state, kept_in, path FROM work_blocks "
+            "SELECT work_blocks.started_at, work_blocks.ended_at, end_state, account_mode, kept_in, path "
+            "FROM work_blocks "
             "JOIN raw_records ON raw_records.id = work_blocks.raw_record_id "
             "ORDER BY work_blocks.started_at, work_blocks.id"
         ).fetchall()
     finally:
         connection.close()
     work_blocks = []
-    for started_at, ended_at, end_state, kept_in, path in rows:
+    for started_at, ended_at, end_state, account_mode, kept_in, path in rows:
         raw_record = RawRecordPointer(kept_in, PurePosixPath(path))
-        work_blocks.append(TimelineWorkBlock(parse_time(started_at), parse_time(ended_at), end_state, raw_record))
+        work_blocks.append(
+            TimelineWorkBlock(parse_time(started_at), parse_time(ended_at), end_state, account_mode, raw_record)
+        )
     return work_blocks
 
 

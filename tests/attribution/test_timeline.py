@@ -47,6 +47,7 @@ from goodall.attribution.transcript_lines import NumberedRecord
 from goodall.capture import records, work_blocks
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner, PretendProgram
+from goodall.core.local_settings import ACCOUNT_MODES
 from goodall.core.terminal import Terminal
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
@@ -503,6 +504,7 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("work_blocks", "started_at"): TIMES,
     ("work_blocks", "ended_at"): TIMES,
     ("work_blocks", "end_state"): records.END_STATES,
+    ("work_blocks", "account_mode"): tuple(ACCOUNT_MODES),
     ("work_blocks", "raw_record_id"): NUMBERS,
     ("entries", "id"): NUMBERS,
     ("entries", "started_at"): TIMES,
@@ -727,7 +729,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "8",
+        "schema_version": "10",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
         "codex_actor_label_rules_version": "6",
