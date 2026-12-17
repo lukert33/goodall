@@ -1,0 +1,180 @@
+"""The records of timeline entries, read back from the raw records they point at (goodall.attribution.step_records).
+
+Each test writes a made-up raw record in `tmp_path`, makes the timeline
+entry that points at it by hand, and asks for the step's own part of the
+record. The metadata export carries that part, redacted, for each
+highlighted step (docs/export/metadata-export.md, "The records of the
+highlighted steps").
+"""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+
+from goodall.attribution.step_records import records_of_steps
+from goodall.attribution.timeline_entries import RawRecordPointer, TimelineEntry
+
+AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+
+def entry(
+    source: str,
+    kept_in: str,
+    path: str,
+    position: int | None,
+    content_block: int | None = None,
+    kind: str = "entry",
+) -> TimelineEntry:
+    return TimelineEntry(
+        started_at=AT,
+        duration_seconds=None,
+        source=source,
+        kind=kind,
+        actor=None,
+        raw_record=RawRecordPointer(kept_in, PurePosixPath(path)),
+        position=position,
+        content_block=content_block,
+    )
+
+
+def write_lines(file: Path, records: list[dict[str, object]]) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for record in records:
+        lines.append(json.dumps(record))
+    file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+CLAUDE_ENVELOPE = {
+    "sessionId": "made-up-session",
+    "cwd": "/Users/example/work/made-up-project",
+    "gitBranch": "made-up-branch",
+    "uuid": "made-up-uuid",
+    "timestamp": "2026-12-01T09:00:00.000Z",
+}
+
+
+def test_a_claude_content_block_is_the_steps_record_without_its_id_or_tool_name(tmp_path: Path) -> None:
+    tool_use = {"type": "tool_use", "id": "toolu_made_up", "name": "mcp__private-server__tool", "input": {"a": "b"}}
+    text = {"type": "text", "text": "A made-up reply."}
+    write_lines(
+        tmp_path / "project" / "session.jsonl",
+        [{**CLAUDE_ENVELOPE, "type": "assistant", "message": {"role": "assistant", "content": [text, tool_use]}}],
+    )
+    entries = [
+        entry("claude", "claude_projects", "project/session.jsonl", 1, 0, "message_text"),
+        entry("claude", "claude_projects", "project/session.jsonl", 1, 1, "tool_call"),
+    ]
+    problems: list[str] = []
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems)
+
+    assert records == [{"type": "text", "text": "A made-up reply."}, {"type": "tool_use", "input": {"a": "b"}}]
+    assert problems == []
+
+
+def test_a_claude_line_with_no_content_block_is_its_messages_content_and_never_its_envelope(tmp_path: Path) -> None:
+    write_lines(
+        tmp_path / "project" / "session.jsonl",
+        [
+            {**CLAUDE_ENVELOPE, "type": "user", "message": {"role": "user", "content": "A made-up prompt."}},
+            {
+                **CLAUDE_ENVELOPE,
+                "type": "user",
+                "toolUseResult": "A copy of the output beside the message.",
+                "message": {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "toolu_made_up", "content": "Output."}],
+                },
+            },
+        ],
+    )
+    entries = [
+        entry("claude", "claude_projects", "project/session.jsonl", 1, None, "typed_prompt"),
+        entry("claude", "claude_projects", "project/session.jsonl", 2, None, "entry"),
+    ]
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [])
+
+    assert records == ["A made-up prompt.", [{"type": "tool_result", "content": "Output."}]]
+
+
+def test_a_codex_item_is_its_payload_without_its_call_id_or_tool_name(tmp_path: Path) -> None:
+    payload = {"type": "function_call", "name": "made_up_tool", "call_id": "call_made_up", "arguments": '{"x": 1}'}
+    write_lines(
+        tmp_path / "sessions" / "rollout.jsonl",
+        [
+            {"timestamp": "2026-12-01T09:00:00.000Z", "type": "session_meta", "payload": {"cwd": "/somewhere"}},
+            {"timestamp": "2026-12-01T09:00:01.000Z", "type": "response_item", "payload": payload},
+            {
+                "timestamp": "2026-12-01T09:00:02.000Z",
+                "type": "response_item",
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "A made-up answer."}],
+                },
+            },
+        ],
+    )
+    entries = [
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 2, None, "tool_call"),
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 3, 0, "message_text"),
+    ]
+
+    records = records_of_steps(entries, {"codex_home": [tmp_path / "elsewhere", tmp_path]}, [])
+
+    assert records == [
+        {"type": "function_call", "arguments": '{"x": 1}'},
+        {"type": "output_text", "text": "A made-up answer."},
+    ]
+
+
+def test_an_antigravity_step_is_the_step_without_its_index_or_its_time_to_the_second(tmp_path: Path) -> None:
+    step = {
+        "step_index": 3,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-12-01T09:00:07Z",
+        "content": "A made-up plan.",
+    }
+    write_lines(tmp_path / "antigravity" / "brain" / "c" / "transcript_full.jsonl", [step])
+    entries = [entry("antigravity", "gemini_folder", "antigravity/brain/c/transcript_full.jsonl", 1)]
+
+    records = records_of_steps(entries, {"gemini_folder": [tmp_path]}, [])
+
+    assert records == [{"source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "content": "A made-up plan."}]
+
+
+def test_activitywatch_and_the_record_repo_give_no_record(tmp_path: Path) -> None:
+    entries = [
+        entry("activitywatch", "log_directory", "activitywatch/copy.json", 0),
+        entry("record_repo", "record_repo", "notes/note.toml", None, None, "note"),
+    ]
+
+    records = records_of_steps(entries, {"log_directory": [tmp_path], "record_repo": [tmp_path]}, [])
+
+    assert records == [None, None]
+
+
+def test_a_record_that_cannot_be_found_or_read_gives_none_and_a_problem_that_holds_none_of_its_words(
+    tmp_path: Path,
+) -> None:
+    short_line: dict[str, object] = {**CLAUDE_ENVELOPE, "type": "user", "message": {"content": "MADE-UP-WORDS"}}
+    write_lines(tmp_path / "project" / "short.jsonl", [short_line])
+    (tmp_path / "project" / "unreadable.jsonl").mkdir(parents=True)
+    entries = [
+        entry("claude", "claude_projects", "project/missing.jsonl", 1),
+        entry("claude", "claude_projects", "project/short.jsonl", 7),
+        entry("claude", "claude_projects", "project/unreadable.jsonl", 1),
+        entry("claude", "log_directory", "project/short.jsonl", 1),
+    ]
+    problems: list[str] = []
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems)
+
+    assert records == [None, None, None, None]
+    # The missing file and the folder where a file was: each a problem. A line not in its file is no problem.
+    assert len(problems) == 2
+    assert "MADE-UP-WORDS" not in " ".join(problems)

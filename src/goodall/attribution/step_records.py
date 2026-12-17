@@ -1,0 +1,163 @@
+"""The record of a step: the part of its raw record a timeline entry stands for, read back from where it points.
+
+Who calls it: the metadata export's tier of the highlighted steps' records
+(goodall.export.metadata_export, `--highlighted-records`), which passes
+what this returns through the redaction policy before it leaves the Mac.
+This module only reads. The rules are written for a person in
+docs/export/metadata-export.md, "The records of the highlighted steps";
+change both together and raise METADATA_EXPORT_RULES_VERSION there.
+
+What a step's record is, by the source of its entry:
+
+- A Claude Code transcript line: the content block the entry is, when it
+  is one (a reply's words, its reasoning, a tool call, a tool's result),
+  or else the whole of the line's `message.content`, or for a line with
+  no message (a prompt queued while the agent was busy) its `attachment`.
+- A Codex rollout line: the item in the payload's `content` the entry is,
+  when it is one, or else the whole `payload`.
+- An Antigravity step: the step, one line of its transcript.
+- Anything else gives none: ActivityWatch's events hold window titles and
+  page addresses, which never leave (ADR 0016), and the record repo's
+  notes and mistakes leave only in their own tier, as their own words
+  (ADR 0047).
+
+Decisions a reader would otherwise reverse-engineer:
+
+- Only the step's own part is read, never the line around it. A Claude
+  line also holds the folder the session worked in, its branch, its
+  session id and a second copy of a tool's output (`toolUseResult`), and
+  none of those is the step.
+- Inside that part, the keys in DROPPED_KEYS are taken off its top level
+  (and off each block's, when the part is a list of blocks): the record's
+  own ids, which are pointers back to the raw records, a signature or an
+  encrypted copy, which are not words, a tool's name, which the entry
+  already gives from goodall's list (an MCP server's name is in the raw
+  one), and a time to the second, where the export cuts every time to the
+  minute. Deeper keys are left as they are: inside a tool's input a
+  `name` is the agent's words.
+- The pointer's path is inside one of the folders the timeline was read
+  from, by `kept_in`. Codex may have more than one, so the first folder
+  that holds the file is the one.
+- It never raises for anything on the disk. A file that is gone or cannot
+  be read is one sentence in `problems`, which names the file and never
+  what is in it; a line that is not in its file gives no record and no
+  problem. A compressed Codex rollout is read decompressed in memory.
+
+Standard library only.
+"""
+
+from collections.abc import Sequence
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from goodall.attribution.session_words import read_pointed_at
+from goodall.attribution.timeline_entries import SOURCE_ANTIGRAVITY, SOURCE_CLAUDE, SOURCE_CODEX, TimelineEntry
+
+# The sources whose entries have a record to give: the agent apps' own.
+SOURCES_WITH_RECORDS = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ANTIGRAVITY)
+
+# The keys taken off the top of a step's record (see the module docstring).
+DROPPED_KEYS = (
+    "id",
+    "uuid",
+    "tool_use_id",
+    "call_id",
+    "signature",
+    "encrypted_content",
+    "name",
+    "created_at",
+    "timestamp",
+    "step_index",
+)
+
+
+def records_of_steps(
+    entries: Sequence[TimelineEntry], folders: dict[str, list[Path]], problems: list[str]
+) -> list[object | None]:
+    """The record of each entry, in the order given: a JSON value, or None when it has none or it cannot be read.
+
+    `folders` are the folders the timeline was read from, by `kept_in`.
+    What cannot be read is a sentence added to `problems`.
+    """
+    # Each file is read once, for all the lines its entries point at.
+    entries_by_file: dict[Path, list[TimelineEntry]] = {}
+    file_of_entry: list[Path | None] = []
+    for entry in entries:
+        file = None
+        if entry.source in SOURCES_WITH_RECORDS and entry.position is not None:
+            file = file_pointed_at(entry, folders, problems)
+        file_of_entry.append(file)
+        if file is not None:
+            entries_by_file.setdefault(file, []).append(entry)
+    lines_by_file: dict[Path, dict[tuple[PurePosixPath, int | None], dict[str, Any]]] = {}
+    for file, entries_in_file in entries_by_file.items():
+        files = {entries_in_file[0].raw_record.path: file}
+        lines_by_file[file] = read_pointed_at(entries_in_file, files, problems)
+
+    records: list[object | None] = []
+    for entry, file in zip(entries, file_of_entry, strict=True):
+        if file is None:
+            records.append(None)
+            continue
+        line = lines_by_file[file].get((entry.raw_record.path, entry.position))
+        if line is None:
+            records.append(None)
+            continue
+        records.append(part_of_line(entry, line))
+    return records
+
+
+def file_pointed_at(entry: TimelineEntry, folders: dict[str, list[Path]], problems: list[str]) -> Path | None:
+    """The file an entry's pointer leads to, in the first of its folders that holds it; else None, and a problem."""
+    candidates = folders.get(entry.raw_record.kept_in, [])
+    if not candidates:
+        return None
+    for folder in candidates:
+        file = folder / entry.raw_record.path
+        if file.is_file():
+            return file
+    problem = f"The raw record {candidates[0] / entry.raw_record.path} is gone, or is not a file goodall can read."
+    if problem not in problems:
+        problems.append(problem)
+    return None
+
+
+def part_of_line(entry: TimelineEntry, line: dict[str, Any]) -> object | None:
+    """The step's own part of the line it points at, by its source (see the module docstring)."""
+    if entry.source == SOURCE_ANTIGRAVITY:
+        return without_dropped_keys(line)
+    container: object
+    if entry.source == SOURCE_CODEX:
+        container = line.get("payload")
+        if not isinstance(container, dict):
+            return None
+        content = container.get("content")
+        if entry.content_block is not None and isinstance(content, list) and entry.content_block < len(content):
+            return without_dropped_keys(content[entry.content_block])
+        return without_dropped_keys(container)
+    container = line.get("message")
+    if not isinstance(container, dict):
+        attachment = line.get("attachment")
+        if isinstance(attachment, dict):
+            return without_dropped_keys(attachment)
+        return None
+    content = container.get("content")
+    if entry.content_block is not None and isinstance(content, list) and entry.content_block < len(content):
+        return without_dropped_keys(content[entry.content_block])
+    return without_dropped_keys(content)
+
+
+def without_dropped_keys(part: object) -> object:
+    """`part` with DROPPED_KEYS taken off its top level, or off each block's when it is a list; else as it is."""
+    if isinstance(part, dict):
+        kept = {}
+        for key, value in part.items():
+            if key not in DROPPED_KEYS:
+                kept[key] = value
+        return kept
+    if isinstance(part, list):
+        blocks = []
+        for block in part:
+            blocks.append(without_dropped_keys(block) if isinstance(block, dict) else block)
+        return blocks
+    return part
