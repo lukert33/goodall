@@ -72,6 +72,44 @@ held 485,685 records, dated from July to November 2026.
   the millisecond. This is the only field goodall reads when it decides
   whether an agent session belongs to a work block.
 
+### What compaction does to the session file
+
+Tested by hand on 2026-12-16 with Claude Code 2.1.326, in an interactive
+session in a throwaway project: four prompts that each used a tool, then
+`/compact`, then one more prompt (`goodall-fs9.10`).
+
+- **The file is appended to.** It kept its inode, grew from 95 records to
+  119, and the 405,239 bytes it held before were a byte-for-byte prefix of
+  it afterwards. The prompt after compaction appended to the same file in
+  the same way. No new session file appeared, and the session id did not
+  change.
+- **Every earlier record stays on disk.** Compaction changes only what the
+  model is sent next, not what is kept.
+- **What compaction adds:** a `system` record with subtype
+  `compact_boundary`, whose `parentUuid` is null and whose
+  `logicalParentUuid` names the last record before it. Its
+  `compactMetadata` holds the `trigger` (`manual`), token counts, and the
+  ids of the earlier records kept in the model's context. Then a `user`
+  record with `isCompactSummary: true` and `isVisibleInTranscriptOnly:
+  true` that holds the summary; the `/compact` command and its output as
+  `user` records, one of them marked `repeatsCompactSummary`; and
+  `attachment` records for the context loaded again. Bookkeeping lines
+  without a `uuid` (`last-prompt`, `mode` and others) are written too, as
+  on any turn.
+- **Hooks:** `PreCompact` fired with `trigger: "manual"`, then
+  `SessionStart` with `source: "compact"`, then `PostCompact`, which
+  carries the summary's text. All named the same session id and file.
+
+What it means for goodall's copy: compaction is not a reason for a session
+file to shrink, so a copy taken before it is the start of the copy taken
+after it. The rule that keeps an earlier copy when the new one does not
+begin with it (`src/goodall/capture/verbatim_copies.py`) is still needed
+for edits and other rewrites, and compaction should never trigger it.
+Automatic compaction was not tested. A reader that follows `parentUuid`
+from the last record back to the first stops at the boundary. To read the
+whole agent session, read the file in order, or follow
+`logicalParentUuid` across the boundary.
+
 ### What the Claude record is known to lack
 
 - **A time on every record.** Most record types carry no `timestamp`:
@@ -174,6 +212,17 @@ content. Two conversations held 175 steps.
   but while goodall cannot run, or the hooks-off file exists, every prompt
   goes through unrecorded. The same holds for Claude Code (ADR 0046). A refused prompt also stays
   in the conversation, and Gemini reads it with the next one let through.
+- **Conversations begun outside a work block.** A refused prompt still
+  makes a conversation: its transcript holds the prompt and the refusal,
+  and when it is a new conversation's first prompt, Antigravity sends it
+  to Google for a title (spike of 2026-12-01). Goodall copies a
+  conversation only when one of its steps falls in a work block, so such
+  a conversation stays in `~/.gemini` and is not copied. On 2026-12-07,
+  in the first dedicated eval account, a new conversation database
+  appeared three minutes before a work block began and was not copied. A
+  prompt refused by the gate is the likely cause, but this was not
+  confirmed: the app may have made the file with no prompt, or a prompt
+  may have gone through while the gate failed open.
 - **Anything written after the copy**, and **conversations kept only in
   the person's Google account**, as for the Claude family.
 
@@ -264,12 +313,24 @@ was read in Codex's source instead, is in Beads memory
 - **A Codex folder goodall was not told of.** When the application ran
   with `CODEX_HOME` set and goodall runs without it, from the menu bar
   icon for example, that folder is not searched and nothing says so
-  (`goodall-fs9.46`).
-- **The earlier part of a forked thread, possibly.** A thread forked from
-  another may name, in `session_meta`, a part of the other thread's
-  rollout file instead of repeating it (`history_base`, from Codex's
-  source; not seen). The other thread is copied only if it has a record of
-  its own inside the work block.
+  (`goodall-fs9.46`). The command-line tool honors `CODEX_HOME`: on
+  2026-12-17 (codex-cli 0.177.1) it wrote its rollout file and every
+  database under that folder and nothing in `~/.codex`. Whether the
+  desktop app does was not checked. An app opened from the Finder or the
+  Dock does not get a variable set in a terminal.
+- **The earlier part of a forked thread.** A thread a person forks
+  (`codex fork`, or `codex exec fork`) gets a rollout file of its own that
+  holds only what happened after the fork. Its `session_meta` names the
+  thread it came from (`forked_from_id`) and the part of that thread's
+  rollout file it carries on from (`history_base`: the thread's id, an
+  ordinal and a byte offset), and its records' `ordinal`s carry on from
+  there. The other thread's file is left unchanged. Seen on 2026-12-17
+  with codex-cli 0.177.1 (the full findings are in Beads memory as
+  `codex-fork-and-codex-home-2026-12-17`). So a fork's copy alone does not
+  show how the thread began: the other thread is copied only if it has a
+  record of its own inside the work block (`goodall-fs9.55`). A subagent is
+  different: its file repeats its parent's history at the top (seen
+  2026-12-07).
 - **Everything Codex keeps outside rollout files**: thread names, the
   prompt history, shell snapshots and its SQLite databases
   (`goodall-fs9.45`). Codex's source calls the databases rebuildable from
@@ -280,9 +341,10 @@ was read in Codex's source instead, is in Beads memory
   inside one is copied whole. A work block's record lists, under
   `codex_thread_ids`, the threads that had a record inside it when it
   ended, found then because Codex tells goodall nothing while it runs.
-- **An interactive thread, checked.** Every thread seen was started by
-  script. What the desktop window writes, and what a subagent, a revert, a
-  fork and compaction leave, is a human test (`goodall-fs9.43`).
+- **A reverted thread, not seen.** Every other case has been seen: the
+  desktop window and its subagents in real use (2026-12-05 and
+  2026-12-07), a fork and `CODEX_HOME` by script (2026-12-17). Reverting a
+  thread in the app is a test for a person (`goodall-fs9.56`).
 - **Anything written after the copy**, and **tasks run in Codex's cloud**,
   as for the Claude family.
 

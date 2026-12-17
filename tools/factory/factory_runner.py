@@ -220,6 +220,11 @@ RESTART_KEYS = ["factory_restart_after", "factory_restart_taken"]
 # (`API_RETRY_KEY`, the dead session's id) from then until the session started in its place takes it again.
 API_ERROR_REASON = "api_error"
 API_RETRY_KEY = "factory_api_retry_of"
+# The number in the folder and branch name of an issue's latest attempt (`worktree_and_branch_names`).
+# It is kept apart from `factory_attempts`, the count of attempts that parks an issue, because `take`
+# numbers a folder past any an earlier attempt left on this Mac (`first_free_number`), and a leftover
+# folder is not a failure (goodall-r0ts). An issue taken before this key existed has the count instead.
+WORKTREE_NUMBER_KEY = "factory_worktree_number"
 
 
 class RunnerProblem(Exception):
@@ -687,9 +692,8 @@ def worktrees_of_session(seat_key: str, session: str, taken: list[str]) -> list[
     """The folders an agent session worked in: the one it started in, then one for each issue it took."""
     folders = [worktrees_folder() / f"factory-session-{seat_key}-{session[:8]}"]
     for issue_id in taken:
-        attempt = attempts_so_far(show_issue(issue_id))
-        suffix = "" if attempt <= 1 else f"-{attempt}"
-        folders.append(worktrees_folder() / f"factory-{issue_id}{suffix}")
+        worktree, _branch = worktree_and_branch_names(issue_id, worktree_number_of(show_issue(issue_id)))
+        folders.append(worktree)
     return folders
 
 
@@ -1068,8 +1072,8 @@ def give_back_unfinished_issue(
 ) -> None:
     """Put an issue back in the queue, with the attempt its session used not counted, because of an API error.
 
-    The issue is marked (`API_RETRY_KEY`) so that `take` reuses the worktree the attempt made: the attempt
-    number goes back down, so a fresh worktree would be named the same as the one that is there.
+    The issue is marked (`API_RETRY_KEY`) so that `take` reuses the worktree the attempt made, under the
+    number kept in `WORKTREE_NUMBER_KEY`, rather than numbering a fresh one past it.
     """
     issue_id = str(issue.get("id"))
     attempts = attempts_so_far(issue, attempts_key)
@@ -1164,6 +1168,17 @@ def attempts_so_far(issue: dict[str, object], key: str = "factory_attempts") -> 
         return 0
 
 
+def worktree_number_of(issue: dict[str, object]) -> int:
+    """The number in the folder and branch name of the issue's latest attempt (`WORKTREE_NUMBER_KEY`).
+
+    An issue taken before that key existed was given the number of its attempt count, so that is the
+    fallback.
+    """
+    if WORKTREE_NUMBER_KEY in metadata_of(issue):
+        return attempts_so_far(issue, WORKTREE_NUMBER_KEY)
+    return attempts_so_far(issue)
+
+
 def park(
     seat_key: str,
     issue_id: str,
@@ -1240,9 +1255,8 @@ def restart_part(seat_key: str, dead_session: str, taken: list[str], restart_rea
         f"- The folder it started in: {session_worktree}",
     ]
     for issue_id in taken:
-        attempt = attempts_so_far(show_issue(issue_id))
-        suffix = "" if attempt <= 1 else f"-{attempt}"
-        lines.append(f"- {issue_id}, which it took: {worktrees_folder() / f'factory-{issue_id}{suffix}'}")
+        worktree, _branch = worktree_and_branch_names(issue_id, worktree_number_of(show_issue(issue_id)))
+        lines.append(f"- {issue_id}, which it took: {worktree}")
     lines.append("")
     if restart_reason == API_ERROR_REASON:
         lines.append(
@@ -1419,13 +1433,25 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     issue = show_issue(issue_id)
     if is_triage(issue):
         return take_for_triage(seat_key, session, issue, in_flight)
-    attempt = attempts_so_far(issue) + 1
     branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
     retrying_after_api_error = API_RETRY_KEY in metadata_of(issue)
+    attempt = attempts_so_far(issue) + 1
+    if retrying_after_api_error:
+        # The attempt that ended on the API error was not counted, so its folder is reused under its number.
+        worktree_number = worktree_number_of(issue) if WORKTREE_NUMBER_KEY in metadata_of(issue) else attempt
+    else:
+        worktree_number = first_free_number(issue_id, attempt)
     # Claim first, then make the worktree (goodall-4dsz). A fresh worktree is clean and its commit is
     # already on origin's main, so the only thing that stops `factory_prune` removing it is that the issue
     # is in progress and recorded as taken; a prune that ran between making it and claiming removed it.
-    stamps = ["--set-metadata", f"factory_attempts={attempt}", "--set-metadata", f"{TAKEN_FOR_KEY}={BUILD}"]
+    stamps = [
+        "--set-metadata",
+        f"factory_attempts={attempt}",
+        "--set-metadata",
+        f"{WORKTREE_NUMBER_KEY}={worktree_number}",
+        "--set-metadata",
+        f"{TAKEN_FOR_KEY}={BUILD}",
+    ]
     if retrying_after_api_error:
         stamps += ["--unset-metadata", API_RETRY_KEY]
     if "factory_feedback_seen_at" not in metadata_of(issue):
@@ -1435,11 +1461,9 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     seat.bd_or_problem(["update", issue_id, "--assignee", seat_key, "--status", "in_progress", *stamps])
     set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
     try:
-        worktree, branch = make_worktree(issue_id, attempt, branch_to_change, retrying_after_api_error)
+        worktree, branch = make_worktree(issue_id, worktree_number, branch_to_change, retrying_after_api_error)
     except RunnerProblem as problem:
-        give_back_the_claim(
-            seat_key, in_flight, issue_id, earlier_status, attempt - 1, metadata_of(issue).get(API_RETRY_KEY, "")
-        )
+        give_back_the_claim(seat_key, in_flight, issue, earlier_status)
         raise RunnerProblem(
             f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
         ) from problem
@@ -1458,17 +1482,20 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
 
 
-def give_back_the_claim(
-    seat_key: str, in_flight: InFlight, issue_id: str, earlier_status: str, earlier_attempts: int, api_retry_value: str
-) -> None:
-    """Undo the claim `take` made when its worktree could not be made, so nothing is left half-taken."""
+def give_back_the_claim(seat_key: str, in_flight: InFlight, issue: dict[str, object], earlier_status: str) -> None:
+    """Undo the claim `take` made when its worktree could not be made, so nothing is left half-taken.
+
+    `issue` is the issue as `take` read it, before the claim: each key the claim set goes back to the
+    value it had then, or is removed when it had none.
+    """
+    issue_id = str(issue.get("id"))
+    earlier_metadata = metadata_of(issue)
     undo = ["update", issue_id, "--status", earlier_status, "--unset-metadata", TAKEN_FOR_KEY]
-    if earlier_attempts > 0:
-        undo += ["--set-metadata", f"factory_attempts={earlier_attempts}"]
-    else:
-        undo += ["--unset-metadata", "factory_attempts"]
-    if api_retry_value:
-        undo += ["--set-metadata", f"{API_RETRY_KEY}={api_retry_value}"]
+    for key in ["factory_attempts", WORKTREE_NUMBER_KEY, API_RETRY_KEY]:
+        if key in earlier_metadata:
+            undo += ["--set-metadata", f"{key}={earlier_metadata[key]}"]
+        elif key != API_RETRY_KEY:
+            undo += ["--unset-metadata", key]
     seat.bd_or_problem(undo)
     set_seat_metadata(seat_key, {"factory_taken": ",".join(in_flight.taken)})
 
@@ -1690,23 +1717,48 @@ def seat_comments_on(issue_id: str) -> list[str]:
 # --- Worktrees -----------------------------------------------------------------
 
 
+def worktree_and_branch_names(issue_id: str, attempt: int) -> tuple[Path, str]:
+    """The folder and the local branch one attempt at an issue is given: the first has no number."""
+    suffix = "" if attempt <= 1 else f"-{attempt}"
+    return worktrees_folder() / f"factory-{issue_id}{suffix}", f"factory/{issue_id}{suffix}"
+
+
+def first_free_number(issue_id: str, number: int) -> int:
+    """The number to name an attempt's folder and branch by: `number`, or the first after it that is free.
+
+    The count of attempts can be lower than the attempts this Mac has seen: unparking an issue or
+    sending it back clears it, and an issue first taken by hand never had one. Then the next attempt's
+    name is an earlier attempt's, whose worktree may still hold work nobody pushed (goodall-r0ts).
+    The number found is kept in `WORKTREE_NUMBER_KEY`, not in the count, so a leftover folder does
+    not bring the issue closer to being parked; every place that works the folder out reads that key.
+    """
+    checkout = main_checkout()
+    while True:
+        worktree, branch = worktree_and_branch_names(issue_id, number)
+        branch_exists, _output, _complaint = run_program(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], folder=checkout
+        )
+        if not worktree.exists() and not branch_exists:
+            return number
+        number += 1
+
+
 def make_worktree(
-    issue_id: str, attempt: int, branch_to_change: str = "", reuse_existing: bool = False
+    issue_id: str, worktree_number: int, branch_to_change: str = "", reuse_existing: bool = False
 ) -> tuple[Path, str]:
     """Make a worktree and a branch for one attempt at an issue. Returns (folder, branch).
 
     The branch is cut from origin's main, or, for an issue sent back for feedback, from the tip of the
-    pull request's own branch (`branch_to_change`). The new local branch is named for the attempt, so it
-    never collides with the earlier attempt's worktree, which still has the pull request's branch checked
-    out; the session pushes it back to the pull request's branch.
+    pull request's own branch (`branch_to_change`). The new local branch is named for the attempt, and
+    `take` numbers the folder and branch past any name already in use (`first_free_number`), so it never collides
+    with an earlier attempt's worktree, which may still have the pull request's branch checked out; the
+    session pushes it back to the pull request's branch.
 
     `reuse_existing` is for an attempt that ended on an API error and was not counted: it is made again
     under the same number, so its worktree is there already, with whatever the first try left in it.
     """
     checkout = main_checkout()
-    suffix = "" if attempt == 1 else f"-{attempt}"
-    worktree = worktrees_folder() / f"factory-{issue_id}{suffix}"
-    branch = f"factory/{issue_id}{suffix}"
+    worktree, branch = worktree_and_branch_names(issue_id, worktree_number)
     start_point = f"origin/{branch_to_change}" if branch_to_change else "origin/main"
 
     if reuse_existing and worktree.is_dir():
@@ -1722,8 +1774,8 @@ def make_worktree(
     )
     if not made:
         raise RunnerProblem(
-            f"the worktree {worktree} could not be made ({complaint or 'no reason given'}). If an earlier "
-            f"attempt left it, remove it with `git worktree remove {worktree}` and `git branch -D {branch}`"
+            f"the worktree {worktree} could not be made ({complaint or 'no reason given'}). Leave any "
+            "earlier attempt's worktree as it is: it may hold work that was never pushed"
         )
     return worktree, branch
 

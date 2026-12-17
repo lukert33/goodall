@@ -210,6 +210,7 @@ class Mac:
     activitywatch_agent_loaded: bool = False
     update_check_agent_loaded: bool = False
     update_check_bootout_fails: bool = False
+    activitywatch_bootout_fails: bool = False
     failing_path: Path | None = None
 
     def runner(self) -> FakeRunner:
@@ -243,6 +244,8 @@ class Mac:
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0 if self.activitywatch_agent_loaded else 113)
         if command.arguments[1:] == ["bootout", activitywatch_service]:
             assert self.activitywatch_agent_loaded
+            if self.activitywatch_bootout_fails:
+                return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=5, standard_error="Boot-out failed: 5")
             self.activitywatch_agent_loaded = False
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         update_check_service = f"gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}"
@@ -875,6 +878,19 @@ def test_teardown_removes_the_hooks_off_file_and_says_so_but_leaves_it_out_of_th
     parsed = records.parse_teardown(record_file.read_text())
     assert parsed.record is not None
     assert "hooks_off_file" not in parsed.record.removed
+
+
+def test_teardown_that_stops_names_the_step_with_its_product_names_capitalized(tmp_path: Path) -> None:
+    onboard_this_account(tmp_path)
+    write_activitywatch_launch_agent()
+    mac = Mac(activitywatch_agent_loaded=True, activitywatch_bootout_fails=True)
+
+    run = run_goodall(["teardown", "--remove-setup"], mac)
+
+    assert run.exit_code == exit_codes.ERROR
+    errors = " ".join(run.errors.split())
+    assert "Teardown stopped at ActivityWatch LaunchAgent" in errors
+    assert "activitywatch launchagent" not in errors
 
 
 # ---------------------------------------------------------------------------
