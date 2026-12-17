@@ -36,7 +36,7 @@ behavior reads its rows. A feature with no row is not yet counted: add one.
 | Feature | Seat | Claude | Antigravity | Codex | Code |
 | --- | --- | --- | --- | --- | --- |
 | Copy of each agent session inside a work block | capture | built | built | built | `src/goodall/capture/agent_session_copies.py` |
-| Hooks that gate prompts outside a work block | capture | built | built | not built (`goodall-fs9.46`) | `src/goodall/capture/hook.py`, `src/goodall/capture/antigravity_hook.py` |
+| Hooks that gate prompts outside a work block | capture | built | built | built | `src/goodall/capture/hook.py`, `src/goodall/capture/antigravity_hook.py`, `src/goodall/capture/codex_hook.py` |
 | Telemetry receiver | capture | built | not applicable | not applicable | `src/goodall/capture/telemetry_receiver.py` |
 | Entries in the timeline | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/timeline_claude.py`, `src/goodall/attribution/timeline_codex.py` |
 | Actor labels | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/actor_labels.py`, `src/goodall/attribution/actor_labels_codex.py` |
@@ -335,9 +335,13 @@ was read in Codex's source instead, is in Beads memory
   prompt history, shell snapshots and its SQLite databases
   (`goodall-fs9.45`). Codex's source calls the databases rebuildable from
   the rollout files.
-- **A prompt gate.** Goodall has no hooks in Codex yet (`goodall-fs9.46`).
-  Goodall does not refuse a Codex prompt sent outside a work block. A
-  thread used only outside work blocks is not copied. A thread also used
+- **A prompt gate that nothing installs yet.** `goodall hook codex <event>` is built: it
+  refuses a Codex prompt sent outside a work block and records heartbeats
+  that name the thread ([codex-hooks.md](codex-hooks.md)). Nothing installs
+  it yet, and Codex skips a hook it has not been told to trust, so until
+  `goodall onboard` installs and trusts it (`goodall-kobt`), goodall does
+  not refuse a Codex prompt sent outside a work block. A thread used only
+  outside work blocks is not copied. A thread also used
   inside one is copied whole. A work block's record lists, under
   `codex_thread_ids`, the threads that had a record inside it when it
   ended, found then because Codex tells goodall nothing while it runs.

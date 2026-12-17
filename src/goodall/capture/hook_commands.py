@@ -1,4 +1,4 @@
-"""The command lines goodall writes into Claude Code's and Antigravity's hook settings, and how to recognize them.
+"""The command lines goodall writes into the agent apps' hook settings, and how to recognize them.
 
 goodall.setup.onboard writes these commands, goodall.setup.teardown takes
 them out, and goodall doctor's checks read them back, so all three agree
@@ -21,7 +21,9 @@ minutes. So each command is a short `/bin/sh` script that
 - otherwise runs goodall, and passes on only what goodall decided: for
   Claude Code, exit 2 (goodall refusing the prompt) is kept and every other
   failure becomes exit 0; for Antigravity, whose answer is the JSON printed,
-  a failure prints `{}`, which lets the prompt through.
+  a failure prints `{}`, which lets the prompt through. Codex reads exit
+  codes as Claude Code does (exit 2 with words on standard error refuses),
+  so its hooks use Claude Code's script.
 
 The script is fixed text, and the goodall program and event go after it as
 arguments (`sh -c <script> goodall-hook <program> hook <event>`), so a
@@ -63,6 +65,9 @@ HOOKS_OFF_FILE_NAME = "hooks-off"
 
 # The word after `goodall hook` that means the hook is Antigravity's.
 ANTIGRAVITY_WORD = "antigravity"
+
+# The word after `goodall hook` that means the hook is Codex's.
+CODEX_WORD = "codex"
 
 # The shell every hook runs in, named in full (see the module docstring).
 SHELL = "/bin/sh"
@@ -126,6 +131,7 @@ class GoodallHookCommand:
       starting with `~/`, or just `goodall`). It is never shown.
     - `event_name` is the event it names, or None for a bare `goodall hook`.
     - `for_antigravity` is True for `goodall hook antigravity <event>`.
+    - `for_codex` is True for `goodall hook codex <event>`.
     - `is_fail_open` is True when the command is the current wrapped shape,
       False for an older bare command that fails closed when goodall is gone.
     """
@@ -134,6 +140,7 @@ class GoodallHookCommand:
     event_name: str | None
     for_antigravity: bool
     is_fail_open: bool
+    for_codex: bool = False
 
 
 def claude_code_hook_command(program: str, event_name: str) -> str:
@@ -144,6 +151,11 @@ def claude_code_hook_command(program: str, event_name: str) -> str:
 def antigravity_hook_command(program: str, event_name: str) -> str:
     """The command one of goodall's Antigravity hooks runs."""
     return wrapped_command(ANTIGRAVITY_SCRIPT, [program, "hook", ANTIGRAVITY_WORD, event_name])
+
+
+def codex_hook_command(program: str, event_name: str) -> str:
+    """The command one of goodall's Codex hooks runs: Claude Code's script, as Codex reads exit codes alike."""
+    return wrapped_command(CLAUDE_CODE_SCRIPT, [program, "hook", CODEX_WORD, event_name])
 
 
 def wrapped_command(script: str, goodall_words: list[str]) -> str:
@@ -173,6 +185,10 @@ def read_hook_command(command: str) -> GoodallHookCommand | None:
         if len(words) != 4:
             return None
         return GoodallHookCommand(program, words[3], for_antigravity=True, is_fail_open=is_fail_open)
+    if len(words) >= 3 and words[2] == CODEX_WORD:
+        if len(words) != 4:
+            return None
+        return GoodallHookCommand(program, words[3], for_antigravity=False, is_fail_open=is_fail_open, for_codex=True)
     if len(words) == 2:
         return GoodallHookCommand(program, None, for_antigravity=False, is_fail_open=is_fail_open)
     if len(words) == 3:
