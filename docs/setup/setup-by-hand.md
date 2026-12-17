@@ -431,6 +431,7 @@ goodall onboard sets up", lists. Check it; change nothing.
       search for that name in Spotlight; it should not be found. If it is,
       add the folder to Spotlight's Search Privacy list (System Settings,
       then Spotlight).
+      (Findings from a test on macOS 26.6.2: [spotlight-exclusion-findings.md](spotlight-exclusion-findings.md).)
 
 ## Part 5: Check the hooks and the prompt gate
 
