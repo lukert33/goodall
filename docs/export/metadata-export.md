@@ -103,8 +103,11 @@ the rest of the range as metadata. The code that finds a step's record is
    stands for. For a Claude Code line, the content block the entry is (a
    reply's words, the agent's reasoning, a tool call with its input, a
    tool's result), or the line's whole `message.content` when the entry is
-   the line (a typed prompt, an interruption), or a queued prompt's
-   `attachment`. For a Codex line, the item of the payload's `content` the
+   the line (a typed prompt, an interruption), or a prompt the person
+   queued while the agent was busy, from its `attachment`. No other
+   attachment is carried: Claude Code also writes attachments for a
+   CLAUDE.md it read, a file's contents and a task's output, which are
+   not a step's words. For a Codex line, the item of the payload's `content` the
    entry is, or else the whole `payload`. For an Antigravity step, the
    step. Its words are carried as they were written, the harness's own
    (a reminder it put in a prompt) included, because they are the record.

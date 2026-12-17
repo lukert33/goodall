@@ -12,7 +12,11 @@ What a step's record is, by the source of its entry:
 - A Claude Code transcript line: the content block the entry is, when it
   is one (a reply's words, its reasoning, a tool call, a tool's result),
   or else the whole of the line's `message.content`, or for a line with
-  no message (a prompt queued while the agent was busy) its `attachment`.
+  no message its `attachment`, only when the entry is a prompt the person
+  queued while the agent was busy (kind `queued_prompt`, which the human
+  action rules give only to a `queued_command` attachment from the
+  person). Claude Code writes many other attachments (a CLAUDE.md it read,
+  a file's contents, a task's output), and none of them is a step's words.
 - A Codex rollout line: the item in the payload's `content` the entry is,
   when it is one, or else the whole `payload`.
 - An Antigravity step: the step, one line of its transcript.
@@ -147,6 +151,9 @@ CARRIED: dict[str, dict[str, dict[str, str]]] = {
     },
 }
 
+# The kind of entry a prompt the person queued is (goodall.attribution.human_actions): the one attachment carried.
+QUEUED_PROMPT = "queued_prompt"
+
 # The key that holds a line's time, by the source of its entry: the time the timeline gave the entry.
 TIME_KEYS = {SOURCE_CLAUDE: "timestamp", SOURCE_CODEX: "timestamp", SOURCE_ANTIGRAVITY: "created_at"}
 
@@ -238,7 +245,7 @@ def part_of_line(entry: TimelineEntry, line: dict[str, Any]) -> object | None:
     container = line.get("message")
     if not isinstance(container, dict):
         attachment = line.get("attachment")
-        if isinstance(attachment, dict):
+        if entry.kind == QUEUED_PROMPT and isinstance(attachment, dict):
             return carried(attachment, CLAUDE_ATTACHMENT)
         return None
     content = container.get("content")

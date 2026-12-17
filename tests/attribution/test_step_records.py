@@ -344,3 +344,31 @@ def test_a_step_of_a_kind_goodall_does_not_know_carries_only_its_type(tmp_path: 
     records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [], [])
 
     assert records == [{"type": "made_up_future_block"}]
+
+
+def test_an_attachment_is_carried_only_when_it_is_a_prompt_the_person_queued(tmp_path: Path) -> None:
+    queued: dict[str, object] = {
+        **CLAUDE_ENVELOPE,
+        "type": "attachment",
+        "attachment": {
+            "type": "queued_command",
+            "commandMode": "prompt",
+            "prompt": "A made-up queued prompt.",
+            "origin": {"kind": "human"},
+            "timestamp": "2026-12-01T09:00:00.000Z",
+        },
+    }
+    memory: dict[str, object] = {
+        **CLAUDE_ENVELOPE,
+        "type": "attachment",
+        "attachment": {"type": "nested_memory", "path": "/made/up/CLAUDE.md", "content": "MADE-UP-MEMORY-WORDS"},
+    }
+    write_lines(tmp_path / "project" / "session.jsonl", [queued, memory])
+    entries = [
+        entry("claude", "claude_projects", "project/session.jsonl", 1, None, "queued_prompt"),
+        entry("claude", "claude_projects", "project/session.jsonl", 2, None, "entry"),
+    ]
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [], [])
+
+    assert records == [{"type": "queued_command", "prompt": "A made-up queued prompt."}, None]
