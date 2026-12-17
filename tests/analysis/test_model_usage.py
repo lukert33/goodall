@@ -359,3 +359,61 @@ def test_the_headline_gives_the_tokens_and_says_the_cost_is_a_list_price_not_a_b
     assert "100 output tokens" in shown
     assert "Claude Code listed $0.16 for 2 API requests in 1 work block." in shown
     assert "That is the list price of those requests, not what was billed" in shown
+
+
+def test_a_telemetry_line_stored_twice_with_no_request_id_is_counted_once(account: Account) -> None:
+    work_block_id = write_work_block(account, STARTED_AT)
+    folder = account.log_directory / "telemetry" / work_block_id
+    folder.mkdir(parents=True)
+    event = api_request("unused", "claude-opus-5-5", "0.5")
+    attributes = event["attributes"]
+    assert isinstance(attributes, list)
+    event["attributes"] = [attribute for attribute in attributes if attribute["key"] != "request_id"]
+    line = telemetry_line([event])
+    (folder / "logs.jsonl").write_text(line + line)
+
+    analyze = run_goodall(["analyze", "model_usage", "--json"])
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.standard_error
+    assert read_rows(account, "SELECT api_requests, listed_cost_usd_micros FROM listed_costs") == [(1, 500000)]
+
+
+def test_cost_usd_micros_is_read_before_cost_usd_when_the_event_has_it(account: Account) -> None:
+    work_block_id = write_work_block(account, STARTED_AT)
+    folder = account.log_directory / "telemetry" / work_block_id
+    folder.mkdir(parents=True)
+    event = api_request("req_1", "claude-opus-5-5", "0.0000004")
+    attributes = event["attributes"]
+    assert isinstance(attributes, list)
+    attributes.append({"key": "cost_usd_micros", "value": {"intValue": "7"}})
+    (folder / "logs.jsonl").write_text(telemetry_line([event]))
+
+    analyze = run_goodall(["analyze", "model_usage", "--json"])
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.standard_error
+    assert read_rows(account, "SELECT listed_cost_usd_micros FROM listed_costs") == [(7,)]
+
+
+def test_numbers_too_large_for_the_database_are_counted_as_not_read_and_the_layer_still_builds(
+    account: Account,
+) -> None:
+    work_block_id = write_work_block(account, STARTED_AT)
+    lines = claude_responses(STARTED_AT + timedelta(minutes=5))
+    huge_message = lines[3]["message"]
+    assert isinstance(huge_message, dict)
+    huge_message["usage"] = usage(2**63, 0, 0, 1)
+    write_transcript(account, SESSION_ID, lines)
+    folder = account.log_directory / "telemetry" / work_block_id
+    folder.mkdir(parents=True)
+    too_costly = telemetry_line([api_request("req_1", "claude-opus-5-5", "1e30")])
+    unreadable = telemetry_line([api_request("req_2", "claude-opus-5-5", "1E+999999999")])
+    (folder / "logs.jsonl").write_text(too_costly + unreadable)
+
+    analyze = run_goodall(["analyze", "model_usage", "--json"])
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.standard_error
+    counts = analyze.json_document()["counts"]
+    assert isinstance(counts, dict)
+    assert counts["model_responses"] == 1
+    assert counts["usage_records_not_read"] == 1
+    assert counts["telemetry_lines_not_read"] == 2

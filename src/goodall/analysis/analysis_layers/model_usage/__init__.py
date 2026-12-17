@@ -110,7 +110,7 @@ def build(inputs: LayerInputs) -> dict[str, int]:
             "cache_read_tokens": 0,
             "cache_write_tokens": 0,
             "output_tokens": 0,
-            "repeated_responses": found.repeated_responses,
+            "repeated_response_lines": found.repeated_response_lines,
             "usage_records_not_read": found.usage_records_not_read,
             "transcripts_not_read": found.files_not_read,
             "work_blocks": len(work_blocks),
@@ -242,7 +242,14 @@ def headline(counts: dict[str, int]) -> list[str]:
             f"{plural(counts['api_requests'], 'request')} in {with_cost} work {plural(with_cost, 'block')}. "
             "That is the list price of those requests, not what was billed, and covers Claude Code only."
         )
-    not_read = counts["usage_records_not_read"] + counts["transcripts_not_read"] + counts["telemetry_files_not_read"]
+    not_read = 0
+    for name in (
+        "usage_records_not_read",
+        "transcripts_not_read",
+        "telemetry_files_not_read",
+        "telemetry_lines_not_read",
+    ):
+        not_read += counts[name]
     if not_read:
         sentences.append(
             f"{not_read} {plural(not_read, 'record')} could not be read and {plural(not_read, 'is', 'are')} left out."

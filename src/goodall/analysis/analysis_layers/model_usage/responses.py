@@ -17,7 +17,8 @@ Decisions a reader would otherwise reverse-engineer:
   were, on the owner's Mac on 2026-12-16). A response is therefore counted
   once across all files: at its earliest line, then by path and line
   number. The same holds for a Codex `response_id`, which a subagent's
-  rollout can replay.
+  rollout can replay. `repeated_response_lines` counts every line passed
+  over, in the same file or another.
 - Claude Code writes some lines itself under the model name `<synthetic>`;
   no model wrote them, so they are not responses.
 - Claude's `input_tokens` leaves out the tokens read from and written to
@@ -49,6 +50,9 @@ from goodall.capture import codex_family
 CLAUDE = "claude"
 CODEX = "codex"
 
+# SQLite's INTEGER holds a signed 64-bit number; a larger one cannot be stored.
+LARGEST_STORED_NUMBER = 2**63 - 1
+
 # The model name Claude Code gives a line it wrote itself.
 SYNTHETIC_MODEL = "<synthetic>"
 
@@ -77,7 +81,7 @@ class ResponsesRead:
     """What `read_responses` found: the responses, each once, and what it could not read."""
 
     responses: list[ModelResponse]
-    repeated_responses: int = 0
+    repeated_response_lines: int = 0
     usage_records_not_read: int = 0
     files_not_read: int = 0
 
@@ -111,7 +115,7 @@ def read_responses(connection: sqlite3.Connection, log_directory: Path) -> Respo
     for candidate in candidates:
         key = (candidate.response.source, candidate.response_id)
         if key in seen:
-            found.repeated_responses += 1
+            found.repeated_response_lines += 1
             continue
         seen.add(key)
         found.responses.append(candidate.response)
@@ -212,7 +216,9 @@ def codex_candidates(path: str, records: Iterable[NumberedRecord], found: Respon
         if cache_read > input_tokens:
             found.usage_records_not_read += 1
             continue
-        model = payload.get("model", model_in_force)
+        model = payload.get("model")
+        if not isinstance(model, str) or model == "":
+            model = model_in_force
         response = ModelResponse(
             path,
             position,
@@ -230,9 +236,12 @@ def codex_candidates(path: str, records: Iterable[NumberedRecord], found: Respon
 def whole_number(value: Any) -> int | None:
     """A token count, or None when the record holds something that is not a whole number of zero or more.
 
+    A number too large for SQLite's 64-bit INTEGER is None too, so one odd
+    record is counted as not read rather than failing the build.
+
     `bool` is a subclass of `int` in Python, so it is ruled out by name.
     """
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0 or value > LARGEST_STORED_NUMBER:
         return None
     return value
 

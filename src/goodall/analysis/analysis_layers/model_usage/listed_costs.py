@@ -18,11 +18,14 @@ Decisions a reader would otherwise reverse-engineer:
   (spike goodall-fs9.2, 2026-11-16).
 - Claude Code sends an attribute's value as text, and the OTLP format
   allows a number too, so both are read. The cost is kept in millionths of
-  a dollar, read as a decimal, so that adding thousands of them gives the
-  same sum on every machine.
+  a dollar: Claude Code's own `cost_usd_micros` when the event has it as a
+  whole number, otherwise `cost_usd` read as a decimal, so that adding
+  thousands of them gives the same sum on every machine. A cost too large
+  for the database is counted as not read.
 - A telemetry request Claude Code sent again, after the receiver did not
   answer in time, is stored again (ADR 0013), so an event is counted once
-  per `request_id`, the API request's own id. An event without
+  per `request_id`, the API request's own id, and a line identical to
+  one already read is passed over, for a retry whose events carry none. An event without
   one is counted as it comes.
 - Known gap: some requests, such as a small model's permission check, are
   sent with no `api_request` event, so the listed cost undercounts
@@ -30,7 +33,7 @@ Decisions a reader would otherwise reverse-engineer:
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +45,9 @@ LOGS_FILE_NAME = "logs.jsonl"
 API_REQUEST_EVENT = "claude_code.api_request"
 API_REQUEST_EVENT_NAME = "api_request"
 MICROS_PER_DOLLAR = Decimal(1_000_000)
+
+# SQLite's INTEGER holds a signed 64-bit number; a larger one cannot be stored.
+LARGEST_STORED_NUMBER = 2**63 - 1
 
 
 @dataclass
@@ -74,7 +80,14 @@ def read_listed_costs(log_directory: Path, work_block_id: str) -> ListedCosts:
         return costs
     costs.telemetry_found = True
     request_ids_seen: set[str] = set()
+    lines_seen: set[str] = set()
     for _line_number, line in numbered_lines(logs_file):
+        # A telemetry request sent again is stored again, byte for byte.
+        # Dropping a line already seen catches a retry whose events carry
+        # no request_id; the request_id catches the rest.
+        if line in lines_seen:
+            continue
+        lines_seen.add(line)
         request = record_of_line(line)
         if isinstance(request, UnreadableLine):
             costs.lines_not_read += 1
@@ -88,7 +101,7 @@ def read_listed_costs(log_directory: Path, work_block_id: str) -> ListedCosts:
                 if request_id in request_ids_seen:
                     continue
                 request_ids_seen.add(request_id)
-            cost_micros = dollars_as_micros(attributes.get("cost_usd"))
+            cost_micros = listed_cost_micros(attributes)
             if cost_micros is None:
                 costs.events_not_read += 1
                 continue
@@ -144,6 +157,20 @@ def attributes_of(log_record: dict[str, Any]) -> dict[str, object]:
     return attributes
 
 
+def listed_cost_micros(attributes: dict[str, object]) -> int | None:
+    """An event's listed cost in millionths of a dollar: `cost_usd_micros` when it is a whole number, else `cost_usd`.
+
+    The whole number is Claude Code's own, so no rounding of `cost_usd`'s
+    decimal text can change a sum.
+    """
+    micros = attributes.get("cost_usd_micros")
+    if isinstance(micros, str) and micros.isdigit():
+        micros = int(micros)
+    if isinstance(micros, int) and not isinstance(micros, bool) and 0 <= micros <= LARGEST_STORED_NUMBER:
+        return micros
+    return dollars_as_micros(attributes.get("cost_usd"))
+
+
 def dollars_as_micros(value: object) -> int | None:
     """A dollar amount as whole millionths of a dollar, or None when it is not a number of zero or more.
 
@@ -153,8 +180,9 @@ def dollars_as_micros(value: object) -> int | None:
         return None
     try:
         dollars = Decimal(str(value))
-    except InvalidOperation:
+        if not dollars.is_finite() or dollars < 0 or dollars * MICROS_PER_DOLLAR > LARGEST_STORED_NUMBER:
+            return None
+        return int((dollars * MICROS_PER_DOLLAR).to_integral_value())
+    except DecimalException:
+        # Text such as 1E+999999999 overflows the decimal context itself.
         return None
-    if not dollars.is_finite() or dollars < 0:
-        return None
-    return int((dollars * MICROS_PER_DOLLAR).to_integral_value())
