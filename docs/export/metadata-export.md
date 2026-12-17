@@ -163,7 +163,13 @@ the rest of the range as metadata. The code that finds a step's record is
    `--incident` or `--notes-and-mistakes` too. With no term list, the
    export runs, and Terminal says where one goes ("There is no term list
    at <file>, so no names were replaced."), or that no record repo is set
-   up to hold one. One redactor serves
+   up to hold one. For a preview, local settings that are not there mean
+   no record repo; local settings that are there and cannot be read or
+   checked stop an export that carries words, with the failure that says
+   what to fix in them, since the record repo they name may hold a term
+   list. `--json` gives `term_list`: the term list's path when the words
+   passed one, or `null` when they passed none (no words leave, no record
+   repo, or no file). One redactor serves
    the whole export, so a value is the same placeholder in the evidence
    header, the annotations and the records. Two keys of one dictionary
    that redact to the same text (`Zebra.txt` and `zebra.txt`, with "Zebra"

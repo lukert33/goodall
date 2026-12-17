@@ -533,3 +533,33 @@ def test_a_preview_passes_the_persons_words_through_the_term_list(corpus_home: P
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     assert "Zebra Mills" not in everything_readable_in(output)
     assert "[TERM_1] lost a day of work." in everything_readable_in(output)
+
+
+def test_damaged_local_settings_stop_a_preview_that_carries_words_and_say_what_to_fix(
+    corpus_home: Path, tmp_path: Path
+) -> None:
+    settings_file = corpus_home / "goodall-config" / "local-settings.toml"
+    settings_file.write_text("schema_version = 1\nrecord_repo = \n", encoding="utf-8")
+
+    output, run = export_a_preview_with_a_claim(corpus_home, tmp_path, "Zebra Mills lost a day of work.")
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not output.exists()
+    failure = json.loads(run.standard_output)["failures"][0]
+    assert failure["kind"] == "local_settings_not_toml"
+    assert str(settings_file) in failure["what_to_do_next"] + failure["what_happened"]
+    assert failure["what_to_do_next"]
+
+
+def test_the_json_names_the_term_list_the_words_passed_or_null_when_none(corpus_home: Path, tmp_path: Path) -> None:
+    term_list = corpus_home / "records" / "redaction-terms.txt"
+    (tmp_path / "with").mkdir()
+    (tmp_path / "without").mkdir()
+    _, run = export_a_preview_with_a_claim(corpus_home, tmp_path / "with", "A made-up claim.")
+    term_list.unlink()
+    _, run_without = export_a_preview_with_a_claim(corpus_home, tmp_path / "without", "A made-up claim.")
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert json.loads(run.standard_output)["term_list"] == str(term_list)
+    assert run_without.exit_code == exit_codes.SUCCESS, run_without.standard_error
+    assert json.loads(run_without.standard_output)["term_list"] is None

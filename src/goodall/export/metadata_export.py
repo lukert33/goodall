@@ -206,6 +206,10 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 # keeps, how ids are given and how times are cut.
 METADATA_EXPORT_RULES_VERSION = "15"
 
+# The kind of failure local settings give when they are not there at all
+# (goodall.core.local_settings): goodall was never set up on this account.
+LOCAL_SETTINGS_MISSING = "local_settings_missing"
+
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
 README_FILE_NAME = "README.md"
@@ -300,8 +304,10 @@ class MetadataExportResult:
     # True when the records of the highlighted steps were asked for; `counts`
     # says how many the export holds, which may be none.
     asked_for_highlighted_records: bool = False
-    # The person's term list the words passed, when one was looked for
-    # (None when there is no record repo to hold one), and whether it is there.
+    # The person's term list the words passed, when words leave and one was
+    # looked for (None when there is no record repo to hold one), and
+    # whether it is there. `--json` gives its path as `term_list` only when
+    # it is there, and null otherwise: whether a term list was used.
     term_list: Path | None = None
     term_list_found: bool = False
     agent_apps_left_out: tuple[str, ...] = ()
@@ -413,6 +419,15 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         sessions_to_leave_out = goodall_started_session_ids(log_directory_or_none)
         if isinstance(sessions_to_leave_out, Failure):
             return failed(result, sessions_to_leave_out)
+        if words_leave:
+            # Damaged settings are not "no setup": the record repo they
+            # name may hold a term list, so exporting words without it could
+            # leave in what the person asked to have replaced.
+            damage = local_settings_damage()
+            if damage:
+                result.failures.extend(damage)
+                result.exit_code = exit_codes.ERROR
+                return result
         record_repo_or_none = record_repo_of_this_account()
         if words_leave and record_repo_or_none is not None:
             term_list = record_repo_or_none / TERM_LIST_FILE_NAME
@@ -445,8 +460,9 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             if words_leave:
                 return failed(result, term_list_unreadable_failure(term_list))
             terms = []
-        result.term_list = term_list
-        result.term_list_found = term_list.exists()
+        if words_leave:
+            result.term_list = term_list
+            result.term_list_found = term_list.exists()
         reading = read_eval(runner, clock, record_repo, log_directory)
     if isinstance(reading, Failure):
         return failed(result, reading)
@@ -692,6 +708,24 @@ def record_repo_of_this_account() -> Path | None:
     if isinstance(settings_reading, list):
         return None
     return settings_reading.record_repo.path
+
+
+def local_settings_damage() -> list[Failure]:
+    """The failures of local settings that are there and cannot be used; empty when they are fine or there are none.
+
+    Settings that are not there mean goodall was never set up to record on
+    this account, and a preview needs none. Settings that are there and
+    cannot be read or checked are another matter: each failure says what
+    to fix, and the record repo they name may hold the person's term list.
+    """
+    settings_reading = read_local_settings()
+    if not isinstance(settings_reading, list):
+        return []
+    damage = []
+    for failure in settings_reading:
+        if failure.kind != LOCAL_SETTINGS_MISSING:
+            damage.append(failure)
+    return damage
 
 
 def time_shown_for(report: IncidentReport | None, of_history: bool) -> TimeShown:
@@ -2060,6 +2094,9 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         evidence = None
         if result.evidence is not None:
             evidence = result.evidence.as_json()
+        term_list = None
+        if result.term_list is not None and result.term_list_found:
+            term_list = str(result.term_list)
         terminal.write_json(
             {
                 "exported": result.folder is not None,
@@ -2068,6 +2105,7 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
                 "counts": result.counts,
                 "rule_versions": rule_versions,
                 "evidence": evidence,
+                "term_list": term_list,
                 "warnings": warnings,
                 "failures": failures,
             }

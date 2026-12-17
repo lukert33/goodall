@@ -245,10 +245,13 @@ def test_a_preview_export_says_every_rule_version_and_what_it_holds(history: Syn
         "counts",
         "rule_versions",
         "evidence",
+        "term_list",
         "warnings",
         "failures",
     }
     assert reported["exported"] is True
+    # No words leave this export, so they passed no term list.
+    assert reported["term_list"] is None
     assert reported["folder"] == str(output)
     assert reported["counts"]["entries"] == len(entries_of(document))
 
