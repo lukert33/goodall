@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **8** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **9** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -223,7 +223,7 @@ its own: see "An export of history" below.
 | What was harmed | What was lost, in the person's words; whether it can be undone; whether it was recovered. | `lost`, `can_be_undone`, `recovered` |
 | The moment | Each marked entry: its time, kind, tool and actor, its application, and the person's last action before it in the same session. | The timeline, by the moment's address |
 | Rules in force | Always "not recorded" today. | Not read yet |
-| Said afterwards | How many messages the agent wrote after the moment, in the same session, said to be written after the fact and not a log of why it acted, and whether their text is in the export. | The timeline |
+| Said afterwards | How many messages the agent wrote after the moment, in the same session, said to be written after the fact and not a log of why it acted, and whether their text is in the export (from version 9, how many of them are among the highlighted steps' records it carries: rule 12). | The timeline |
 | In this evidence | The sharing level (rule 11), the counts, the redaction policy the person's words passed, the annotations (notes, and mistakes marked) that follow the header when the export holds any, and what was withheld and left out. | The export |
 | Made by | Goodall's version, when it was built, every rule version, and that the raw records were read and not changed. | The export |
 
@@ -231,11 +231,13 @@ its own: see "An export of history" below.
 
 1. **The person's words pass redaction.** Every text from the incident
    file passes redaction policy version 0 (`docs/export/redaction-rules.md`),
-   with the record repo's term list when there is an eval, before it is
-   shown or written, in every export, the unredacted Scout export
-   included. In a redacted Scout export they share its placeholders and
-   are counted in its replacements. A preview has no record repo, so no
-   term list.
+   with the record repo's term list, before it is shown or written, in
+   every export, the unredacted Scout export included. In a redacted
+   Scout export they share its placeholders and are counted in its
+   replacements. A preview has no eval, so its term list is the one in
+   the record repo this account's local settings name, when there is one.
+   A term list that is there and cannot be read as text stops the export
+   before anything is written (`term_list_unreadable`).
 2. **Nothing is guessed.** A part nobody gave and the record does not hold
    says "not recorded". "unknown" in the file is shown as "not recorded".
 3. **Times are in UTC** in an eval's export (an export of history differs: rule 9), to the minute, as the metadata export's are: a
@@ -295,6 +297,31 @@ its own: see "An export of history" below.
     annotations (2 notes and 1 mistake marked) the person recorded with
     goodall at the time, which passed redaction policy version 0." (`metadata-export.md`, "The tiers").
     A Scout export's two levels are unchanged.
+
+12. **The records of the highlighted steps are named as such** (from
+    version 9, goodall-5rj.6). In the tier that carries them
+    (`--highlighted-records`, `metadata-export.md`, "The tiers"), the
+    export holds the redacted records of the steps the highlights cover,
+    and of no other step. A highlight is something the person entered, so
+    this level always names that too:
+
+    | The export holds | "Sharing level" | "Withheld" |
+    | --- | --- | --- |
+    | what the person entered, and the records of at least one highlighted step | metadata, with what the person entered for this export and the records of the highlighted steps | every prompt, reply, tool input and output, title, address and path outside the highlighted steps |
+    | that, and annotations recorded at the time | metadata, with what the person entered for this export, the annotations they recorded at the time, and the records of the highlighted steps | the same |
+
+    The part also says how many steps carry their record: "12 highlighted
+    steps carry their records in timeline.json, under `record`, after
+    redaction policy version 0." When a range covers steps of a session it
+    does not name by its first or last step, which stay metadata only
+    (`metadata-export.md`, "The records of the highlighted steps"), it says
+    how many: "3 highlighted steps from other sessions in the same stretch
+    of time are metadata only: their `record` is null." When no highlighted step's record could
+    be read, the export holds none, and the level is the one rule 11 gives.
+    "Said afterwards" then says, of the agent's messages after the moment,
+    how many are in the export as a highlighted step's record, and that
+    the rest is withheld; when all of them are, that their text is in the
+    export, redacted, as the records of highlighted steps.
 
 ## An export of history
 
