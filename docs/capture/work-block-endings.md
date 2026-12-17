@@ -46,8 +46,9 @@ Goodall closes a work block on your behalf in one situation only.
    its own job, that command notices the idle block and closes it.
    `goodall check-time-limit` is made for the menu bar icon to run every
    minute, so that a block is closed within a minute of reaching the idle
-   limit. Not built yet: the menu bar icon running it (goodall-cbdy); until
-   then, a block is closed when one of these commands next runs.
+   limit. The menu bar icon does run it every minute while it is running
+   and goodall is set up; without it, a block is closed when one of these
+   commands next runs.
 
 The block is recorded as ending at its **last heartbeat**, not at the moment
 you ran the command. A block you forgot at 5 pm and found the next morning is
@@ -153,12 +154,13 @@ nothing.
 
 ## What goodall does not do
 
-- **Nothing runs on a timer yet.** If you never run a goodall command
-  again, an idle block is never closed and its record is never written.
-  Run `goodall status` when you come back to a machine. Goodall starts no
-  background process of its own for this: `goodall check-time-limit` is
-  for the menu bar icon to run every minute, which it does not do yet
-  (goodall-cbdy).
+- **Without the menu bar icon, nothing runs on a timer.** The icon runs
+  `goodall check-time-limit` every minute, so an idle block is closed
+  within about a minute of reaching the idle limit, or, after the Mac has
+  slept, within a minute of waking. Goodall starts no background process
+  of its own: if the icon is not running and you never run a goodall
+  command again, an idle block is never closed and its record is never
+  written. Run `goodall status` when you come back to a machine.
 - **An idle block cannot be picked up again.** Once a block has been idle
   for more than three hours, sending a prompt does not revive it. Claude Code
   refuses the prompt and tells you to run `goodall start`, which closes the
