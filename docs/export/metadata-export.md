@@ -133,7 +133,12 @@ the rest of the range as metadata. The code that finds a step's record is
 6. **What carries none.** ActivityWatch's events hold window titles and
    page addresses, which never leave (ADR 0016), and the record repo's
    notes and mistakes leave only as the annotations above, so their
-   entries carry no record. A highlighted step whose record cannot be
+   entries carry no record. A compaction carries none: a Codex
+   `compacted` line and a Claude Code compaction summary retell or replay
+   the steps before them, prompts and replies included, and a highlight
+   of the compaction does not choose those steps. Nor does a copy of
+   another session's step (a forked Claude session's copies, a Codex
+   subagent's replay of its parent's history). A highlighted step whose record cannot be
    found (its file moved, or its line gone) carries none either; a file
    that cannot be read is counted in a warning, never named. A record is
    found by its line's number, so the line must still be the one the

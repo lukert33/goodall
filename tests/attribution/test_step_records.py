@@ -203,3 +203,40 @@ def test_a_line_that_is_no_longer_the_one_the_entry_came_from_gives_none_and_is_
     assert problems == []
     assert len(changed) == 1
     assert "MADE-UP-WORDS" not in changed[0]
+
+
+def test_a_compaction_or_a_copy_carries_no_record_because_its_words_are_other_steps(tmp_path: Path) -> None:
+    # A compaction retells and replays earlier steps; a copy is another session's step.
+    compacted: dict[str, object] = {
+        "timestamp": "2026-12-01T09:00:00.000Z",
+        "type": "compacted",
+        "payload": {
+            "message": "MADE-UP-SUMMARY of earlier steps.",
+            "replacement_history": [
+                {"type": "message", "role": "user", "id": "msg_made_up", "content": "MADE-UP-EARLIER-PROMPT"}
+            ],
+            "retained_context": "MADE-UP-RETAINED",
+        },
+    }
+    write_lines(tmp_path / "codex" / "rollout.jsonl", [compacted])
+    summary: dict[str, object] = {
+        **CLAUDE_ENVELOPE,
+        "type": "user",
+        "isCompactSummary": True,
+        "message": {"role": "user", "content": "This session is being continued: MADE-UP-SUMMARY."},
+    }
+    copied: dict[str, object] = {
+        **CLAUDE_ENVELOPE,
+        "type": "user",
+        "message": {"role": "user", "content": "MADE-UP-PARENT-PROMPT"},
+    }
+    write_lines(tmp_path / "project" / "session.jsonl", [summary, copied])
+    entries = [
+        entry("codex", "codex_home", "codex/rollout.jsonl", 1, label_rule="codex_compaction"),
+        entry("claude", "claude_projects", "project/session.jsonl", 1),
+        entry("claude", "claude_projects", "project/session.jsonl", 2, label_rule="entry_copied_from_another_session"),
+    ]
+
+    records = records_of_steps(entries, {"codex_home": [tmp_path], "claude_projects": [tmp_path]}, [], [])
+
+    assert records == [None, None, None]

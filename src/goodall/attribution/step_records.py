@@ -16,6 +16,13 @@ What a step's record is, by the source of its entry:
 - A Codex rollout line: the item in the payload's `content` the entry is,
   when it is one, or else the whole `payload`.
 - An Antigravity step: the step, one line of its transcript.
+- A compaction gives none: a Codex `compacted` line and a Claude Code
+  compaction summary (`isCompactSummary`) retell or replay the steps
+  before them, prompts and replies included, and a highlight that names
+  the compaction does not name those steps. A copy of another session's
+  step (COPY_LABEL_RULES: a forked Claude session's copies, a Codex
+  subagent's replay of its parent) gives none either: it is a step of
+  another session.
 - Anything else gives none: ActivityWatch's events hold window titles and
   page addresses, which never leave (ADR 0016), and the record repo's
   notes and mistakes leave only in their own tier, as their own words
@@ -61,6 +68,7 @@ from typing import Any
 
 from goodall.attribution.session_words import read_pointed_at
 from goodall.attribution.timeline_entries import SOURCE_ANTIGRAVITY, SOURCE_CLAUDE, SOURCE_CODEX, TimelineEntry
+from goodall.attribution.work_block_summary import COPY_LABEL_RULES
 from goodall.capture.source_applications import zoned_time
 
 # The sources whose entries have a record to give: the agent apps' own.
@@ -156,6 +164,8 @@ def file_pointed_at(entry: TimelineEntry, folders: dict[str, list[Path]], proble
 
 def part_of_line(entry: TimelineEntry, line: dict[str, Any]) -> object | None:
     """The step's own part of the line it points at, by its source (see the module docstring)."""
+    if entry.label_rule in COPY_LABEL_RULES or is_a_compaction(entry, line):
+        return None
     if entry.source == SOURCE_ANTIGRAVITY:
         return without_dropped_keys(line)
     container: object
@@ -177,6 +187,15 @@ def part_of_line(entry: TimelineEntry, line: dict[str, Any]) -> object | None:
     if entry.content_block is not None and isinstance(content, list) and entry.content_block < len(content):
         return without_dropped_keys(content[entry.content_block])
     return without_dropped_keys(content)
+
+
+def is_a_compaction(entry: TimelineEntry, line: dict[str, Any]) -> bool:
+    """True for a Codex `compacted` line or a Claude Code compaction summary: words of the steps before it."""
+    if entry.source == SOURCE_CODEX:
+        return line.get("type") == "compacted"
+    if entry.source == SOURCE_CLAUDE:
+        return line.get("isCompactSummary") is True
+    return False
 
 
 def without_dropped_keys(part: object) -> object:
