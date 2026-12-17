@@ -92,6 +92,7 @@ from goodall.capture import (
     agent_session_copies,
     claude_family,
     goodall_started_sessions,
+    held_closings,
     hook_commands,
     hook_problems,
     records,
@@ -194,7 +195,7 @@ def run_start(
     # wanted can be taken once goodall has opened it.
     activitywatch_recording = make_sure_activitywatch_runs(terminal, runner, eval_reading)
     now = clock()
-    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder)
+    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder, read_by_person=background is None)
     show_settling(terminal, settling)
     # Read again: settling forgets a pause left behind by a work block that
     # was still running, and the new work block must not name that one.
@@ -500,7 +501,7 @@ def run_stop(
         return exit_codes.ERROR
     log_directory = eval_reading.local_settings.log_directory.path
     now = clock()
-    settling = settle(runner, eval_reading, now, copy_activitywatch_now=False)
+    settling = settle(runner, eval_reading, now, copy_activitywatch_now=False, read_by_person=background is None)
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is None:
@@ -606,7 +607,7 @@ def run_pause(
     # Read before settling, which closes a forgotten work block: that is
     # then the one this pause is for.
     marker_before_settling = work_blocks.read_marker(log_directory)
-    settling = settle(runner, eval_reading, now, copy_activitywatch_now=False)
+    settling = settle(runner, eval_reading, now, copy_activitywatch_now=False, read_by_person=background is None)
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is not None:
@@ -953,10 +954,23 @@ class Settling:
     timeline_warnings: list[Failure] = field(default_factory=list)
     # A warning for each closing whose notification could not be shown (goodall.surfaces.notifications).
     notification_warnings: list[Failure] = field(default_factory=list)
+    # What a command nobody read held about work blocks it closed, taken to be shown now
+    # (goodall.capture.held_closings), and a warning for each held file that could not be read.
+    taken_held_closings: list[held_closings.HeldClosing] = field(default_factory=list)
+    held_closing_problems: list[Failure] = field(default_factory=list)
 
     @property
     def warnings(self) -> list[Failure]:
-        """A failure for each record still waiting in the log directory, to show as a warning."""
+        """Every warning settling gives: the held closings' first, then `settled_warnings`. For `--json`."""
+        warnings = []
+        for held_closing in self.taken_held_closings:
+            warnings.extend(held_closing.warnings)
+        warnings.extend(self.settled_warnings)
+        return warnings
+
+    @property
+    def settled_warnings(self) -> list[Failure]:
+        """A failure for each record still waiting, and each other problem settling met, to show as a warning."""
         warnings = []
         for write in self.writes:
             if write.committed:
@@ -977,6 +991,7 @@ class Settling:
             warnings.append(hook_input_unreadable_failure(self.noted_hook_problems))
         if self.noted_hook_problems is not None and self.noted_hook_problems.unknown_events > 0:
             warnings.append(hook_event_unknown_failure(self.noted_hook_problems))
+        warnings.extend(self.held_closing_problems)
         return warnings
 
     @property
@@ -1007,6 +1022,8 @@ def settle(
     copy_activitywatch_now: bool = True,
     timeline_builder: TimelineBuilder | None = None,
     take_hook_problems: bool = True,
+    hold_closings: bool = False,
+    read_by_person: bool = True,
 ) -> Settling:
     """Tidy up what earlier work blocks left behind, before start, stop or status does its own work.
 
@@ -1030,9 +1047,20 @@ def settle(
        `copy_activitywatch_now=False`, because it takes that copy itself
        after ending the work block.
     5. What hooks noted they could not do is taken, to be reported once,
-       unless `take_hook_problems` is False: `goodall check-time-limit`,
-       whose output nobody reads, leaves it for a command a person reads.
-    6. The notes that a record of a session goodall started did not match
+       unless `take_hook_problems` is False: `goodall check-time-limit`
+       and `keep-recording`, whose output nobody reads, leave it for a
+       command a person reads.
+    6. With `hold_closings` (goodall check-time-limit), what this settling
+       would say about a work block it closes, its paragraph and its
+       timeline's warnings, is held for the next command a person reads
+       instead of being returned (goodall.capture.held_closings,
+       goodall-bb6o). Otherwise, when a person reads this command's output,
+       what was held earlier is taken, to be shown once before everything
+       else. Nobody does when `read_by_person` is False (a start, stop or
+       pause with --background, run by a LaunchAgent, script or schedule)
+       or when the menu bar icon ran this goodall: it drops what goodall
+       prints.
+    7. The notes that a record of a session goodall started did not match
        the session (goodall.capture.goodall_started_sessions) are read, to
        be warned of each time until a person deletes them.
 
@@ -1088,6 +1116,9 @@ def settle(
     noted_hook_problems = None
     if take_hook_problems:
         noted_hook_problems = hook_problems.take_hook_problems(log_directory, now)
+    taken_closings = held_closings.TakenClosings()
+    if read_by_person and not held_closings.was_run_by_menu_bar_icon():
+        taken_closings = held_closings.take(log_directory)
     activitywatch = activitywatch_copies.CopyResult()
     if copy_activitywatch_now:
         activitywatch = copy_activitywatch(runner, eval_reading, now)
@@ -1098,6 +1129,8 @@ def settle(
         activitywatch=activitywatch,
         noted_hook_problems=noted_hook_problems,
         notification_warnings=notification_warnings,
+        taken_held_closings=taken_closings.closings,
+        held_closing_problems=taken_closings.problems,
     )
     # Read after the copies, which may have just written one.
     settling = dataclasses.replace(
@@ -1108,8 +1141,33 @@ def settle(
         # timeline is built again. goodall stop does this itself, after
         # the ActivityWatch copy it takes.
         built = build_timeline(timeline_builder, eval_reading, now, closed_work_block_ids(closings)).warnings
-        settling = dataclasses.replace(settling, timeline_warnings=built)
+        if hold_closings:
+            hold_what_is_said(log_directory, closings, built)
+        else:
+            settling = dataclasses.replace(settling, timeline_warnings=built)
     return settling
+
+
+def hold_what_is_said(log_directory: Path, closings: list[Closing], timeline_warnings: list[Failure]) -> None:
+    """Keep what is said about the work blocks settling closed, for the next command a person reads.
+
+    Settling closes at most one running work block, and the only other kind
+    of closing, of a damaged marker, never happens where nobody reads
+    (goodall check-time-limit returns before settling when the marker is
+    damaged). So the paragraphs and the timeline's warnings are held
+    together, under the first closed work block's id. A closing with no id
+    is shown only in its notification, as before.
+    """
+    closed_ids = closed_work_block_ids(closings)
+    if not closed_ids:
+        return
+    paragraphs = []
+    for closing in closings:
+        paragraphs.append(closing.paragraph)
+    held_closings.hold(
+        log_directory,
+        held_closings.HeldClosing(work_block_id=closed_ids[0], paragraphs=paragraphs, warnings=timeline_warnings),
+    )
 
 
 def idle_closing(marker: work_blocks.RunningWorkBlock) -> Closing:
@@ -1446,10 +1504,19 @@ def describe_times(count: int) -> str:
 
 
 def show_settling(terminal: Terminal, settling: Settling) -> None:
-    """Show what settling did: what was closed and recorded as paragraphs, records still waiting as warnings."""
+    """Show what settling did: what was closed and recorded as paragraphs, records still waiting as warnings.
+
+    What a command nobody read held about a work block it closed comes
+    first, each closing's paragraph followed by its own warnings, so "this
+    work block" in a warning reads as the one just named.
+    """
+    for held_closing in settling.taken_held_closings:
+        for paragraph in held_closing.paragraphs:
+            terminal.show_paragraph(paragraph)
+        terminal.show_warnings(held_closing.warnings)
     for paragraph in settling.paragraphs:
         terminal.show_paragraph(paragraph)
-    terminal.show_warnings(settling.warnings)
+    terminal.show_warnings(settling.settled_warnings)
 
 
 def describe_workstream(record: records.WorkBlockRecord) -> str:

@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 
+from goodall.capture import held_closings
 from goodall.command_line import cli
 from goodall.setup import system_places
 from goodall.surfaces import notifications
@@ -253,3 +254,12 @@ def test_the_helper_removes_the_claude_code_marker_before_running_keep_recording
     # started from a Claude Code session's shell, so it never passes it on.
     source = (HELPER_FOLDER / "main.swift").read_text()
     assert 'childEnvironment["CLAUDECODE"] = nil' in source
+
+
+def test_the_helper_marks_every_goodall_it_runs_as_run_by_the_menu_bar_icon() -> None:
+    # Nobody reads what those runs print, so goodall leaves what
+    # check-time-limit held about a work block it closed for the next
+    # command a person reads (goodall.capture.held_closings, goodall-bb6o).
+    source = (HELPER_FOLDER / "main.swift").read_text()
+    variable = held_closings.RUN_BY_ENVIRONMENT_VARIABLE
+    assert f'childEnvironment["{variable}"] = "{held_closings.RUN_BY_MENU_BAR_ICON}"' in source

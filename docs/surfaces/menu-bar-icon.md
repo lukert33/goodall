@@ -291,7 +291,11 @@ button on the notification. The button is answered by the running icon, not
 by the second process, which has left: the icon runs
 `goodall keep-recording --json`, as a menu command would, so a failure shows
 the same "!" and log line. It runs without `CLAUDECODE` in its environment,
-because goodall refuses to keep recording inside Claude Code. It shows no
+because goodall refuses to keep recording inside Claude Code. Every goodall
+the helper runs has `GOODALL_RUN_BY=menu-bar-icon` in its environment, so
+goodall knows nobody will read what it prints, and keeps what
+`check-time-limit` held about a work block it closed for a command a person
+runs in a terminal (`src/goodall/capture/held_closings.py`). It shows no
 notification of its own on success. Its exit code tells goodall what
 happened:
 

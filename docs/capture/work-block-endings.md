@@ -55,13 +55,20 @@ recorded as ending at 5 pm, so the night is not counted as work. Its end state
 is `inferred`.
 
 Goodall tells you when it does this, in two places. The command that
-noticed says, in words like these (`goodall check-time-limit` says it too,
-but the menu bar icon that runs it shows nobody what it prints):
+noticed says, in words like these:
 
 > Your work block on research, started Mon 16 Nov 2026, 14:05 GMT, was left
 > running: nobody ran goodall stop, and nothing happened in it for more than
 > 3 hours. Goodall closed it at its last heartbeat, Mon 16 Nov 2026, 17:02 GMT,
 > so the time after that is not counted as work.
+
+When `goodall check-time-limit` closed the block, nobody reads what it
+prints, so it keeps these words, and the warnings of work the block's
+timeline leaves out (`docs/attribution/timeline.md`), in
+`work-blocks/held-closings/` in the log directory. The next
+`goodall start`, `stop`, `pause` or `status` you run in a terminal says
+them once, first. A command the menu bar icon runs, or one run with
+`--background`, leaves them for that one.
 
 And a notification appears, because the command may have been run by the
 menu bar icon or a script, where nobody reads what it prints:

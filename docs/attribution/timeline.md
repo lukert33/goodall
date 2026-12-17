@@ -128,10 +128,16 @@ with `status --json` giving them in its `warnings`. They are worked out the
 same way as `goodall timeline`'s, from the timeline just built, and never
 change a command's exit code. None is shown when the timeline could not be
 built, nor by `goodall check-time-limit` and `keep-recording`, whose output
-nobody reads, nor by teardown or signing out. A work block that
-`goodall check-time-limit` closed in the background is not warned of later
-(Beads goodall-bb6o): a person sees its warnings only in
-`goodall timeline`.
+nobody reads, nor by teardown or signing out.
+
+A work block that `goodall check-time-limit` closed in the background has
+its warnings held, with the paragraph saying it was closed, in
+`work-blocks/held-closings/<work block id>.json` in the log directory
+(`src/goodall/capture/held_closings.py`). The next `goodall start`, `stop`,
+`pause` or `status` a person reads shows them once, before anything else,
+and removes the file; `status --json` gives the warnings in its
+`warnings`. A run by the menu bar icon, which drops what goodall prints,
+and a run with `--background` leave them for later.
 
 1. **An application in front with no agent session from it**
    (`application_in_front_without_agent_session`). ActivityWatch saw it in
