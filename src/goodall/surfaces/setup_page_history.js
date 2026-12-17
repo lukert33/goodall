@@ -533,7 +533,13 @@ function historyFormatTable(found, history) {
     name: "Redacted records of highlighted steps, metadata only for the rest of the selected range.",
     built: true
   });
-  rows.push({ words: "Rich transcripts for only the steps you highlighted, redacted to protect privacy.", from: formats.length });
+  // Redaction policy 0 leaves file names, paths and project names in a step's tool input and output
+  // (docs/export/redaction-rules.md), so the row says they can go.
+  rows.push({
+    words: "Rich transcripts for only the steps you highlighted, redacted to protect privacy. " +
+      "They can hold file names, folder paths and commands.",
+    from: formats.length
+  });
   formats.push({ level: "redacted", name: "A redacted record", built: false });
   rows.push({ words: "Rich transcripts for all sessions selected, redacted to protect privacy.", from: formats.length });
 
@@ -581,6 +587,8 @@ function historyReviewLists(found, history) {
   }
   if (level === "redacted_highlights") {
     lists.goes.push("Rich transcripts of only the steps you highlighted, redacted to protect privacy");
+    // A highlighted step carries its tool input and output, which redaction leaves file names and paths in.
+    lists.goes.push("File names, folder paths and commands in the steps you highlighted");
   }
   var activity = historyActivityThatGoes(found, history);
   if (activity !== null) {
@@ -588,10 +596,11 @@ function historyReviewLists(found, history) {
       " in " + activityApplicationsWords(activity));
     lists.stays.push("Window titles and web addresses from ActivityWatch");
   }
-  lists.stays.push("File names, folder paths and project names");
   if (level === "redacted_highlights") {
+    lists.stays.push("File names, folder paths and project names in the steps you did not highlight");
     lists.stays.push("Rich transcripts of the steps you did not highlight");
   } else {
+    lists.stays.push("File names, folder paths and project names");
     lists.stays.push("Rich transcripts of any steps");
   }
   return lists;

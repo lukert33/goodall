@@ -293,7 +293,7 @@ body{margin:0}
 .steps-list,.steps,[class*=steps]{max-height:none !important}
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 1442px">
+<div class="gd-root" style="width: 1000px; min-height: 1498px">
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -353,11 +353,12 @@ body{margin:0}
 <li>Metadata about 100 steps across 3 agent apps</li>
 <li>1 step is highlighted, with the context chosen around each</li>
 <li>The 3 annotations (2 notes and 1 mistake marked) you recorded on the days selected, redacted to protect privacy</li>
-<li>Rich transcripts of only the steps you highlighted, redacted to protect privacy</li></ul></div>
+<li>Rich transcripts of only the steps you highlighted, redacted to protect privacy</li>
+<li>File names, folder paths and commands in the steps you highlighted</li></ul></div>
 <div class="found-card stays">
 <h3>Excluded from the export</h3>
 <ul class="marks">
-<li>File names, folder paths and project names</li>
+<li>File names, folder paths and project names in the steps you did not highlight</li>
 <li>Rich transcripts of the steps you did not highlight</li></ul></div></div>
 <div class="finish" data-live="finish">
 <div class="make-row">
@@ -367,7 +368,7 @@ body{margin:0}
 <button class="plain" data-action="history-back">Back</button></div></div></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1442}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1498}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

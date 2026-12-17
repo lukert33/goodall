@@ -168,31 +168,31 @@
    "x": 4320,
    "y": 0,
    "w": 1000,
-   "h": 1183,
+   "h": 1257,
    "title": "Choose export format, no notes or mistakes in range",
    "page": "wizard"
   },
   "setup-wizard-5-format-with-annotations.dc.html": {
    "x": 4320,
-   "y": 1303,
+   "y": 1377,
    "w": 1000,
-   "h": 1388,
+   "h": 1462,
    "title": "Choose export format, with notes and mistakes in range",
    "page": "wizard"
   },
   "setup-wizard-5-format-records-no-highlight.dc.html": {
    "x": 4320,
-   "y": 2811,
+   "y": 2959,
    "w": 1000,
-   "h": 1203,
+   "h": 1277,
    "title": "Choose export format, the highlighted steps' records with no step highlighted",
    "page": "wizard"
   },
   "setup-wizard-5-format-activitywatch.dc.html": {
    "x": 4320,
-   "y": 4134,
+   "y": 4356,
    "w": 1000,
-   "h": 1353,
+   "h": 1427,
    "title": "Choose export format, with ActivityWatch",
    "page": "wizard"
   },
@@ -216,13 +216,13 @@
    "x": 5400,
    "y": 2483,
    "w": 1000,
-   "h": 1442,
+   "h": 1498,
    "title": "Review, with the highlighted steps' records",
    "page": "wizard"
   },
   "setup-wizard-6-review.dc.html": {
    "x": 5400,
-   "y": 4045,
+   "y": 4101,
    "w": 1000,
    "h": 1068,
    "title": "Review, before the export is made",

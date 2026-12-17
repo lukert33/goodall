@@ -2956,7 +2956,7 @@ Included
 	✓
 Included
 
-Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
+Rich transcripts for only the steps you highlighted, redacted to protect privacy. They can hold file names, folder paths and commands.	✗
 Not included
 	✓
 Included
@@ -3035,7 +3035,7 @@ Included
 	✓
 Included
 
-Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
+Rich transcripts for only the steps you highlighted, redacted to protect privacy. They can hold file names, folder paths and commands.	✗
 Not included
 	✗
 Not included
@@ -3103,7 +3103,7 @@ Included
 	✓
 Included
 
-Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
+Rich transcripts for only the steps you highlighted, redacted to protect privacy. They can hold file names, folder paths and commands.	✗
 Not included
 	✓
 Included
@@ -3175,7 +3175,7 @@ Included
 	✓
 Included
 
-Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
+Rich transcripts for only the steps you highlighted, redacted to protect privacy. They can hold file names, folder paths and commands.	✗
 Not included
 	✓
 Included
@@ -3340,8 +3340,9 @@ Metadata about 100 steps across 3 agent apps
 1 step is highlighted, with the context chosen around each
 The 3 annotations (2 notes and 1 mistake marked) you recorded on the days selected, redacted to protect privacy
 Rich transcripts of only the steps you highlighted, redacted to protect privacy
+File names, folder paths and commands in the steps you highlighted
 Excluded from the export
-File names, folder paths and project names
+File names, folder paths and project names in the steps you did not highlight
 Rich transcripts of the steps you did not highlight
 Make the export
 

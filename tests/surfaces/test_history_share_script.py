@@ -752,6 +752,29 @@ def test_review_says_the_highlighted_steps_records_and_the_annotations_go_with_t
     assert "Rich transcripts of the steps you did not highlight" in lists["stays"]
 
 
+def test_review_says_a_highlighted_steps_record_can_carry_file_names_and_paths(driver_script: Path) -> None:
+    """Redaction policy 0 leaves file names, paths and project names in a step's tool input and output
+    (docs/export/redaction-rules.md), so Review may promise them left out only for the other steps."""
+    lists = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted_highlights"], CODEX_DELETE])[
+        "review_lists"
+    ]
+
+    assert "File names, folder paths and commands in the steps you highlighted" in lists["goes"]
+    assert "File names, folder paths and project names" not in lists["stays"]
+    assert "File names, folder paths and project names in the steps you did not highlight" in lists["stays"]
+
+
+def test_the_format_table_says_the_highlighted_steps_records_can_carry_file_names_and_paths(
+    driver_script: Path,
+) -> None:
+    rows = state_after(driver_script, FILLED_IN)["format_table"]["rows"]
+
+    assert rows[3]["words"] == (
+        "Rich transcripts for only the steps you highlighted, redacted to protect privacy. "
+        "They can hold file names, folder paths and commands."
+    )
+
+
 def test_review_says_whether_the_annotations_go_or_stay(driver_script: Path) -> None:
     lowest = state_after(driver_script, FILLED_IN)["review_lists"]
     with_them = state_after(driver_script, [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]])["review_lists"]
