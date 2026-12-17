@@ -29,7 +29,7 @@ What it removes, in this order (each is one `Removal`):
    was; an event whose only hooks were goodall's goes with them, as does
    a `hooks` table left empty, because goodall added them.
 5. The first-sign-in-done marker, the hooks-off file, the update check's
-   last answer (`update-check.json`), the env file and local settings, and
+   last answer (`update-check.json`), the update page (`update-page.html`), the env file and local settings, and
    goodall's settings folder if that leaves it empty.
    The hooks-off file (goodall.capture.hook_commands) is the switch that
    turns every goodall hook off; left behind, a later `goodall onboard`
@@ -133,6 +133,7 @@ from goodall.setup.secrets_checks import ENV_FILE_NAME
 from goodall.setup.sign_in import FIRST_SIGN_IN_DONE_FILE_NAME, SIGN_IN_LOG_IN_HOME
 from goodall.setup.update_check import ANSWER_FILE_NAME as UPDATE_CHECK_ANSWER_FILE_NAME
 from goodall.surfaces import menu_bar_icon, teardown_steps_page
+from goodall.surfaces.update_page import PAGE_FILE_NAME as UPDATE_PAGE_FILE_NAME
 
 # The flag that makes teardown remove anything, and the one that adds goodall itself.
 CONFIRMING_FLAG = "--remove-setup"
@@ -210,8 +211,8 @@ class Removal:
 
     `id` is stable, for agents: one of records.TEARDOWN_ITEMS for a file or
     folder goodall installed or added for the eval, "hooks_off_file" for
-    the switch a person or agent may have made, "update_check_agent" and
-    "update_check_answer" for what is about goodall rather than the eval,
+    the switch a person or agent may have made, "update_check_agent",
+    "update_check_answer" and "update_page" for what is about goodall rather than the eval,
     which the teardown record leaves out, or "recording" and "menu_bar_icon" for
     what is ended rather than removed. `what` names it for a person; `path` is where it is, or None
     for recording.
@@ -626,7 +627,7 @@ def plan_antigravity_hooks() -> Removal | Failure | None:
 
 
 def plan_account_files(location: LocalSettingsLocation) -> list[Removal]:
-    """The marker, the hooks-off file, the update check's answer, the env file and local settings (module docstring)."""
+    """The marker, the hooks-off file, the update check's answer, the update page, the env file and local settings."""
     removals = []
     marker = location.config_directory / FIRST_SIGN_IN_DONE_FILE_NAME
     if os.path.lexists(marker):
@@ -648,6 +649,10 @@ def plan_account_files(location: LocalSettingsLocation) -> list[Removal]:
                 [RemoveFile(update_check_answer)],
             )
         )
+    update_page = location.config_directory / UPDATE_PAGE_FILE_NAME
+    if os.path.lexists(update_page):
+        details = ["the page that says how an administrator installs a newer version of goodall"]
+        removals.append(Removal("update_page", "Update page", update_page, details, [RemoveFile(update_page)]))
     env_file = location.config_directory / ENV_FILE_NAME
     if os.path.lexists(env_file):
         details = ["holds only references into the secrets manager, never a secret; the secrets stay there"]
