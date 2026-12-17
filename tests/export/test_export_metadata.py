@@ -594,6 +594,39 @@ def test_a_preview_export_leaves_out_the_sessions_goodall_started_itself(
     assert GOODALL_STARTED_SESSION_ID not in everything_written_in(output)
 
 
+def test_a_preview_export_leaves_out_a_fork_of_a_session_goodall_started(
+    eval_account: EvalAccount, tmp_path: Path
+) -> None:
+    # `claude --resume <goodall's session> --fork-session` writes a session no record names, which opens with
+    # what goodall gave the model; work blocks keep it apart (goodall-qroj), so a preview must not read it.
+    first_at = BLOCK_START + timedelta(minutes=5)
+    write_claude_session(eval_account, first_at)
+    write_goodall_started_session(eval_account, first_at)
+    fork_id = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+    original = eval_account.project_folder / f"{GOODALL_STARTED_SESSION_ID}.jsonl"
+    fork_lines = []
+    for text in original.read_text().splitlines():
+        line = json.loads(text)
+        line["sessionId"] = fork_id
+        if line["type"] == "assistant":
+            line["requestSessionId"] = GOODALL_STARTED_SESSION_ID
+        fork_lines.append(json.dumps(line))
+    fork = eval_account.project_folder / f"{fork_id}.jsonl"
+    fork.write_text("\n".join(fork_lines) + "\n")
+    last_at = (first_at + timedelta(seconds=10)).timestamp()
+    os.utime(fork, (last_at, last_at))
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-16", "--output", str(output)], fake_runner(), BLOCK_END
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    sessions = exported_timeline(output)["sessions"]
+    assert isinstance(sessions, list)
+    assert [session["id"] for session in sessions] == ["session-1"]
+
+
 def test_a_preview_export_keeps_a_persons_session_that_a_record_says_goodall_started(
     eval_account: EvalAccount, tmp_path: Path
 ) -> None:

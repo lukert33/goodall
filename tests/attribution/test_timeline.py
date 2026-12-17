@@ -2167,6 +2167,54 @@ def test_a_session_goodall_started_during_the_running_work_block_is_shown_as_goo
     assert files_and_contents(eval_account.log_directory) == log_directory_before
 
 
+FORKED_SESSION = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+
+
+def write_fork_of_goodall_run_transcript(eval_account: EvalAccount, first_at: datetime) -> None:
+    """Write a fork of goodall's run: what `claude --resume <id> --fork-session` copies, then a typed prompt.
+
+    The copied assistant line names goodall's session as its `requestSessionId`
+    (Beads memory claude-fork-session-transcript-2026-12-16).
+    """
+    shared = {"sessionId": FORKED_SESSION, "entrypoint": "sdk-cli", "cwd": FILE_PATH, "version": "2.1.274"}
+    assistant = {**shared, **assistant_line("f-2", {"type": "text", "text": REPLY_TEXT})}
+    assistant["requestSessionId"] = GOODALL_SESSION
+    lines: list[dict[str, object]] = [
+        {**shared, "type": "user", "uuid": "f-1", "message": {"role": "user", "content": PROMPT_TEXT}},
+        assistant,
+        {
+            **shared,
+            "entrypoint": "cli",
+            "type": "user",
+            "uuid": "f-3",
+            "message": {"role": "user", "content": "A typed follow-up."},
+        },
+    ]
+    for number, line in enumerate(lines):
+        line["timestamp"] = claude_timestamp(first_at + timedelta(seconds=10 * number))
+    transcript = eval_account.transcript.with_name(f"{FORKED_SESSION}.jsonl")
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    last_written_at = first_at + timedelta(seconds=20)
+    os.utime(transcript, (last_written_at.timestamp(), last_written_at.timestamp()))
+
+
+def test_a_fork_of_a_session_goodall_started_is_not_shown_as_the_persons_in_the_running_work_block(
+    eval_account: EvalAccount,
+) -> None:
+    # The ended work block keeps such a fork apart from transcripts/ (goodall-qroj), so the running one must too.
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_goodall_started_record(eval_account, BLOCK_START + timedelta(minutes=5), None)
+    write_goodall_run_transcript(eval_account, BLOCK_START + timedelta(minutes=5))
+    write_fork_of_goodall_run_transcript(eval_account, BLOCK_START + timedelta(minutes=6))
+
+    timeline_run = run_goodall(["timeline"], BLOCK_START + timedelta(minutes=12))
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    assert rows_shown(timeline_run) == ["harness goodall_started_session work_block_summary goodall"]
+    assert_nothing_private_in(timeline_run.everything_printed)
+
+
 def test_a_record_its_transcript_does_not_bear_out_shows_the_session_as_the_persons_while_running(
     eval_account: EvalAccount,
 ) -> None:
