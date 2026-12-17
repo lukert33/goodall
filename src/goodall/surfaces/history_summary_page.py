@@ -21,6 +21,10 @@ Decisions a reader would otherwise reverse-engineer:
   goodall.export.notes_and_mistakes): already redacted, each said to be from the time. The
   person sees here every word that leaves that they did not write on
   the wizard's own pages.
+- The records of the highlighted steps (`--highlighted-records`,
+  goodall-3upe) are counted, not shown: each is part of a transcript, too
+  long for this page. The page says they are in the export and where to
+  read them, and stops promising that nothing from the sessions is.
 - It is written beside the export, in the share folder, and not inside the
   `metadata` folder the person sends: it names where things are on this
   Mac, which the export never does. The page goodall onboard wrote for the
@@ -56,7 +60,8 @@ class ExportSummary:
     or None when the export names no highlights. `recorded` holds each note
     and marked mistake the export carries, as (kind, when it was written,
     its redacted words), in the export's order; empty for an export that
-    carries none.
+    carries none. `records` is how many entries carry their redacted
+    record, which only the format with the highlighted steps' records gives.
     """
 
     evidence: list[tuple[str, str]] = field(default_factory=list)
@@ -65,6 +70,7 @@ class ExportSummary:
     projects: int = 0
     highlighted: int | None = None
     recorded: list[tuple[str, str, str]] = field(default_factory=list)
+    records: int = 0
 
 
 def summary_of(export_folder: Path) -> ExportSummary:
@@ -80,6 +86,10 @@ def summary_of(export_folder: Path) -> ExportSummary:
         if isinstance(part, dict) and isinstance(part.get("label"), str) and isinstance(part.get("text"), str):
             summary.evidence.append((part["label"], part["text"]))
     summary.entries = len(list_in(document, "entries"))
+    for entry in list_in(document, "entries"):
+        # A highlighted step whose record could not be carried has `"record": null`; it is not counted.
+        if isinstance(entry, dict) and entry.get("record") is not None:
+            summary.records += 1
     summary.sessions = len(list_in(document, "sessions"))
     summary.projects = len(list_in(document, "projects"))
     highlighted = document.get("highlighted_entries")
@@ -172,6 +182,13 @@ def counts_sentence(summary: ExportSummary) -> str:
             f" It also holds the {notes_and_mistakes.counted_words(notes, mistakes)} you recorded with "
             "goodall at the time, with keys and addresses replaced."
         )
+    if summary.records:
+        records = (
+            "record of 1 highlighted step"
+            if summary.records == 1
+            else f"records of {summary.records} highlighted steps"
+        )
+        sentence += f" It also holds the redacted {records}."
     return sentence
 
 
@@ -180,8 +197,19 @@ def not_in_it_sentence(summary: ExportSummary) -> str:
 
     A note is the person's own prose and may name a file, so with notes in
     the export the page promises only what it can: nothing from the
-    sessions themselves.
+    sessions themselves. With the highlighted steps' records it promises
+    less again: only those steps from the sessions are in it.
     """
+    if summary.records:
+        sentence = (
+            "From your sessions, only the steps you highlighted are in it, redacted: read them in timeline.json "
+            "before you send the folder."
+        )
+        if summary.recorded:
+            sentence += (
+                " Your annotations are in it as you wrote them, with keys and addresses replaced: read them below."
+            )
+        return sentence
     if not summary.recorded:
         return "No prompt, reply, command, file name or path is in it."
     return (

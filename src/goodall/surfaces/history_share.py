@@ -57,13 +57,17 @@ Decisions a reader would otherwise reverse-engineer:
   only when they choose the format that names them. The page is told
   each one's kind and day, never its words, so it can say how many the
   days chosen hold, or that they hold none.
+- The format with the records of the highlighted steps (metadata only
+  for the rest of the range, goodall-q55e, goodall-3upe) is
+  `--highlighted-records`. It needs a highlight to say which steps, so a
+  file that asks for it with none writes the incident file, says to
+  highlight a step and exits 1, rather than letting the export refuse
+  with words about its flags.
 - Not built yet, and said so rather than faked: the redacted record export
-  of history, and the format below it (redacted records of the highlighted
-  steps, metadata only for the rest of the range, goodall-q55e). `goodall
-  export scout --redact` reads an eval's log directory, not the history
-  on this Mac. The page shows both choices and
-  does not let them be chosen, which says where goodall is going; a file
-  that asks for one anyway writes the incident file, says what is missing
+  of all of history. `goodall export scout --redact` reads an eval's log
+  directory, not the history on this Mac. The page shows the choice and
+  does not let it be chosen, which says where goodall is going; a file
+  that asks for it anyway writes the incident file, says what is missing
   and exits 1, because the thing asked for did not happen.
 - The page as it was before highlights saves `[[moment]]` tables and one
   `[window]` around them all. Each such step is written as a highlight of
@@ -137,13 +141,19 @@ MOST_NAME_CHARACTERS = 40
 UNNAMED_INCIDENT = "incident"
 # The export tiers, lowest first (goodall-kmq9). "metadata" opens with what the person entered on these pages;
 # "notes_and_mistakes" adds the notes and mistakes they recorded with goodall in the days chosen, redacted.
-# "redacted_highlights" (redacted records of the highlighted steps, metadata for the rest of the range) and
-# "redacted" are not built for history yet. The first keeps the word the page has always saved for it, so an
-# answers file saved by an earlier page still reads.
+# "redacted_highlights" adds the redacted records of the highlighted steps, metadata for the rest of the range
+# (goodall-3upe). "redacted" is not built for history yet. The first keeps the word the page has always saved for
+# it, so an answers file saved by an earlier page still reads.
 SHARING_LEVEL_METADATA = "metadata"
 SHARING_LEVEL_NOTES_AND_MISTAKES = "notes_and_mistakes"
-SHARING_LEVELS = (SHARING_LEVEL_METADATA, SHARING_LEVEL_NOTES_AND_MISTAKES, "redacted_highlights", "redacted")
-SHARING_LEVELS_BUILT = (SHARING_LEVEL_METADATA, SHARING_LEVEL_NOTES_AND_MISTAKES)
+SHARING_LEVEL_REDACTED_HIGHLIGHTS = "redacted_highlights"
+SHARING_LEVELS = (
+    SHARING_LEVEL_METADATA,
+    SHARING_LEVEL_NOTES_AND_MISTAKES,
+    SHARING_LEVEL_REDACTED_HIGHLIGHTS,
+    "redacted",
+)
+SHARING_LEVELS_BUILT = (SHARING_LEVEL_METADATA, SHARING_LEVEL_NOTES_AND_MISTAKES, SHARING_LEVEL_REDACTED_HIGHLIGHTS)
 CAN_BE_UNDONE_CHOICES = ("yes", "no", "unknown")
 RECOVERED_CHOICES = ("yes", "no", "partly", "unknown")
 SCHEMA_VERSION = 1
@@ -927,7 +937,10 @@ def run_history_answers(
         return exit_codes.ERROR
     terminal.show_paragraph(f"Goodall wrote what you said happened to {incident_file}.")
     if answers.sharing_level not in SHARING_LEVELS_BUILT:
-        terminal.show_failures([redacted_not_built_failure(incident_file, answers.sharing_level)])
+        terminal.show_failures([redacted_not_built_failure(incident_file)])
+        return exit_codes.ERROR
+    if answers.sharing_level == SHARING_LEVEL_REDACTED_HIGHLIGHTS and not answers.highlights:
+        terminal.show_failures([no_highlight_failure(incident_file)])
         return exit_codes.ERROR
     repositories: list[Path] = []
     if not answers.include_unplaced:
@@ -943,6 +956,7 @@ def run_history_answers(
         incident=incident_file,
         steps_only=True,
         notes_and_mistakes=answers.sharing_level == SHARING_LEVEL_NOTES_AND_MISTAKES,
+        highlighted_records=answers.sharing_level == SHARING_LEVEL_REDACTED_HIGHLIGHTS,
         agent_apps_left_out=answers.agent_apps_left_out,
         activity=answers.include_activity,
     )
@@ -987,21 +1001,33 @@ def incident_not_written_failure(folder: Path, problem: str) -> Failure:
     )
 
 
-def redacted_not_built_failure(incident_file: Path, sharing_level: str) -> Failure:
-    """A redacted export of history, whole or of the highlighted steps, is not built: say so, and what to choose."""
-    what = "a redacted record export"
-    if sharing_level == "redacted_highlights":
-        what = "redacted records of the highlighted steps"
+def redacted_not_built_failure(incident_file: Path) -> Failure:
+    """A redacted record export of all of history is not built: say so, and what to choose."""
     return Failure(
         kind="history_redacted_export_not_built",
-        what_happened=f"Goodall cannot yet make {what} of the history on this Mac.",
+        what_happened="Goodall cannot yet make a redacted record export of the history on this Mac.",
         why=(
             "The redacted export reads an eval's records, not history already on this Mac. Your answers are saved "
             f"in {incident_file}, and nothing was shared."
         ),
         what_to_do_next=(
             "Choose a format that can be chosen on the setup page, which is still open, and press Make the "
-            "export again. Each shares times and counts, with what you wrote on the page, and no text from your "
-            "sessions."
+            "export again."
+        ),
+    )
+
+
+def no_highlight_failure(incident_file: Path) -> Failure:
+    """The format with the highlighted steps' records was chosen with no step highlighted to say which."""
+    return Failure(
+        kind="history_no_highlight",
+        what_happened="Goodall made no export, because no step is highlighted.",
+        why=(
+            "The format you chose shares the records of the steps you highlight, and only those. Your answers "
+            f"are saved in {incident_file}, and nothing was shared."
+        ),
+        what_to_do_next=(
+            "On the setup page, which is still open, highlight the step where it went wrong, or choose another "
+            "format, and press Make the export again."
         ),
     )

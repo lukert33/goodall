@@ -654,7 +654,7 @@ def test_the_format_with_annotations_is_a_column_only_when_the_days_chosen_hold_
         "redacted",
     ]
     assert [column["name"] for column in columns][:2] == [FIRST_FORMAT, SECOND_FORMAT]
-    assert [column["built"] for column in columns] == [True, True, False, False]
+    assert [column["built"] for column in columns] == [True, True, True, False]
     assert [column["chosen"] for column in columns] == [True, False, False, False]
     assert day_before["notes_and_mistakes"] == {"notes": 1, "mistakes": 0}
     assert len(day_before["format_table"]["columns"]) == 4
@@ -706,7 +706,7 @@ def test_choosing_the_format_with_annotations_is_saved_and_read_and_a_format_not
     answers_file.write_text(ask(driver_script, chosen, "answers"))
 
     reading = history_share.read_history_file(answers_file, CODE)
-    not_built = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted_highlights"]])["problems"]
+    not_built = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted"]])["problems"]
 
     assert isinstance(reading, HistoryAnswers), reading
     assert reading.sharing_level == "notes_and_mistakes"
@@ -714,6 +714,65 @@ def test_choosing_the_format_with_annotations_is_saved_and_read_and_a_format_not
     assert state_after(driver_script, chosen)["format_table"]["columns"][1]["chosen"] is True
     assert "not built yet" in not_built["history.sharing_level"]
     assert "first two" not in not_built["history.sharing_level"]
+
+
+def test_the_format_with_the_highlighted_steps_records_can_be_chosen_once_a_step_is_highlighted(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    """goodall-3upe: the middle format is built, and needs a highlight to say whose records go."""
+    chosen = [*FILLED_IN, ["sharing_level", "redacted_highlights"]]
+    without_a_highlight = state_after(driver_script, chosen)["problems"]
+    with_one = state_after(driver_script, [*chosen, CODEX_DELETE])
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, [*chosen, CODEX_DELETE], "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+
+    assert "highlight" in without_a_highlight["history.sharing_level"].lower()
+    assert "not built" not in without_a_highlight["history.sharing_level"]
+    assert with_one["problems"] == {}
+    assert with_one["sharing_level"] == "redacted_highlights"
+    assert [column["chosen"] for column in with_one["format_table"]["columns"]] == [False, False, True, False]
+    assert isinstance(reading, HistoryAnswers), reading
+    assert reading.sharing_level == "redacted_highlights"
+
+
+def test_review_says_the_highlighted_steps_records_and_the_annotations_go_with_the_middle_format(
+    driver_script: Path,
+) -> None:
+    lists = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted_highlights"], CODEX_DELETE])[
+        "review_lists"
+    ]
+
+    annotations = "The 3 annotations (2 notes and 1 mistake marked) you recorded on the days selected"
+    assert [words for words in lists["goes"] if words.startswith(annotations)] != []
+    assert "Rich transcripts of only the steps you highlighted, redacted to protect privacy" in lists["goes"]
+    assert "Notes and mistakes you marked during work blocks" not in lists["stays"]
+    assert "Rich transcripts of any steps" not in lists["stays"]
+    assert "Rich transcripts of the steps you did not highlight" in lists["stays"]
+
+
+def test_review_says_a_highlighted_steps_record_can_carry_file_names_and_paths(driver_script: Path) -> None:
+    """Redaction policy 0 leaves file names, paths and project names in a step's tool input and output
+    (docs/export/redaction-rules.md), so Review may promise them left out only for the other steps."""
+    lists = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted_highlights"], CODEX_DELETE])[
+        "review_lists"
+    ]
+
+    assert "File names, folder paths and commands in the steps you highlighted" in lists["goes"]
+    assert "File names, folder paths and project names" not in lists["stays"]
+    assert "File names, folder paths and project names in the steps you did not highlight" in lists["stays"]
+
+
+def test_the_format_table_says_the_highlighted_steps_records_can_carry_file_names_and_paths(
+    driver_script: Path,
+) -> None:
+    rows = state_after(driver_script, FILLED_IN)["format_table"]["rows"]
+
+    assert rows[3]["words"] == (
+        "Rich transcripts for only the steps you highlighted, redacted to protect privacy. "
+        "They can hold file names, folder paths and commands."
+    )
 
 
 def test_review_says_whether_the_annotations_go_or_stay(driver_script: Path) -> None:
