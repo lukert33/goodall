@@ -139,7 +139,7 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
 def build_timeline_and_gap_warnings(
     eval_reading: EvalForThisAccount, now: datetime, ended_work_block_ids: Collection[str]
 ) -> TimelineOutcome:
-    """The timeline builder the command line hands to goodall start, stop, pause and status.
+    """The timeline builder the command line hands to goodall start, stop, pause, status and check-time-limit.
 
     Capture may not import this directory (AGENTS.md invariant 8), so it
     calls this through `TimelineBuilder`. A problem is a warning, never a
@@ -181,9 +181,12 @@ def build_timeline_after_work_block(
 ) -> TimelineOutcome:
     """The timeline builder for a command that ends a work block but does not tell a person of its gaps.
 
-    Handed to goodall check-time-limit and keep-recording, whose output
-    nobody reads, and to teardown and sign-in, which the project owner chose
-    to show none (goodall-ui7k). `ended_work_block_ids` is not used.
+    Handed to goodall keep-recording, whose output nobody reads, and to
+    teardown and sign-in, which the project owner chose to show none
+    (goodall-ui7k). `ended_work_block_ids` is not used. goodall
+    check-time-limit is handed `build_timeline_and_gap_warnings` instead:
+    its warnings are held for the next command a person reads
+    (goodall.capture.held_closings, goodall-bb6o).
     """
     build = build_timeline(eval_reading, now)
     warnings = []

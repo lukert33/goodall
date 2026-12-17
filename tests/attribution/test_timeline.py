@@ -1731,16 +1731,111 @@ def test_signing_out_stops_the_work_block_without_warning_of_its_gaps(eval_accou
 def test_goodall_check_time_limit_closes_a_work_block_without_warning_of_its_gaps(
     eval_account: EvalAccount,
 ) -> None:
-    assert run_goodall(["start"], BLOCK_START).exit_code == 0
-    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
-    last_heartbeat_at = BLOCK_START + timedelta(minutes=30)
-    assert work_blocks.record_heartbeat(eval_account.log_directory, last_heartbeat_at) is not None
-    later = last_heartbeat_at + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
 
     # Nobody reads what the menu bar helper's background check prints.
-    check = run_goodall(["check-time-limit"], later)
+    check = run_goodall(["check-time-limit"], AFTER_THE_IDLE_LIMIT)
 
     assert "in front" not in check.everything_printed
+
+
+# The last heartbeat of the work block these tests leave running, and a moment past its idle limit.
+LAST_HEARTBEAT_AT = BLOCK_START + timedelta(minutes=30)
+AFTER_THE_IDLE_LIMIT = LAST_HEARTBEAT_AT + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+
+
+def close_a_forgotten_work_block_by_check_time_limit(eval_account: EvalAccount) -> None:
+    """Start a work block with the Claude app in front, leave it idle, and let goodall check-time-limit close it."""
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+    assert work_blocks.record_heartbeat(eval_account.log_directory, LAST_HEARTBEAT_AT) is not None
+    check = run_goodall(["check-time-limit"], AFTER_THE_IDLE_LIMIT)
+    assert check.exit_code == 0, check.everything_printed
+
+
+def test_goodall_status_gives_the_gap_warnings_of_a_work_block_check_time_limit_closed_once(
+    eval_account: EvalAccount,
+) -> None:
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
+
+    status = run_goodall(["status"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=5))
+    status_again = run_goodall(["status"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=6))
+
+    # The closing paragraph comes first, so "this work block" in the warning reads as that one.
+    assert "was left running" in " ".join(status.standard_output.split())
+    assert_claude_app_warning_shown(status)
+    assert "was left running" not in status_again.everything_printed
+    assert "in front" not in status_again.everything_printed
+
+
+def test_goodall_status_json_leaves_the_held_gap_warnings_for_a_person(eval_account: EvalAccount) -> None:
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
+
+    status_json = run_goodall(["status", "--json"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=5))
+    status = run_goodall(["status"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=6))
+
+    # A program reads --json; the document has no place for the paragraph that names the work block.
+    assert "application_in_front_without_agent_session" not in warning_kinds(json.loads(status_json.standard_output))
+    assert_claude_app_warning_shown(status)
+
+
+def test_goodall_stop_in_a_terminal_gives_the_held_gap_warnings(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
+    a_second_check = run_goodall(["check-time-limit"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=1))
+    monkeypatch.setenv("GOODALL_RUN_BY", "menu-bar-icon")
+    assert run_goodall(["start"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=2)).exit_code == 0
+    monkeypatch.delenv("GOODALL_RUN_BY")
+
+    stop = run_goodall(["stop"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=5))
+
+    assert "in front" not in a_second_check.everything_printed
+    assert "was left running" in " ".join(stop.standard_output.split())
+    assert_claude_app_warning_shown(stop)
+
+
+def test_a_start_and_stop_from_the_menu_bar_icon_do_not_use_up_the_held_gap_warnings(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
+    # What the menu bar icon's helper sets on every goodall it runs; it reads none of their output.
+    monkeypatch.setenv("GOODALL_RUN_BY", "menu-bar-icon")
+    start = run_goodall(["start"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=5))
+    stop = run_goodall(["stop"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=10))
+    monkeypatch.delenv("GOODALL_RUN_BY")
+
+    status = run_goodall(["status"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=15))
+
+    assert start.exit_code == 0, start.everything_printed
+    assert stop.exit_code == 0, stop.everything_printed
+    assert "was left running" not in start.everything_printed + stop.everything_printed
+    assert "was left running" in " ".join(status.standard_output.split())
+    assert_claude_app_warning_shown(status)
+
+
+def test_a_background_start_and_stop_do_not_use_up_the_held_gap_warnings(eval_account: EvalAccount) -> None:
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
+
+    # What goodall runs when the person signs in and out; their output goes to a log nobody reads then.
+    start = run_goodall(["start", "--background", "sign-in"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=5))
+    stop = run_goodall(["stop", "--background", "sign-out"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=10))
+    status = run_goodall(["status"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=15))
+
+    assert start.exit_code == 0, start.everything_printed
+    assert stop.exit_code == 0, stop.everything_printed
+    assert "was left running" not in start.everything_printed + stop.everything_printed
+    assert_claude_app_warning_shown(status)
+
+
+def test_goodall_start_in_a_terminal_gives_the_held_gap_warnings(eval_account: EvalAccount) -> None:
+    close_a_forgotten_work_block_by_check_time_limit(eval_account)
+
+    start = run_goodall(["start"], AFTER_THE_IDLE_LIMIT + timedelta(minutes=5))
+
+    assert start.exit_code == 0, start.everything_printed
+    assert "was left running" in " ".join(start.standard_output.split())
+    assert_claude_app_warning_shown(start)
 
 
 def test_goodall_timeline_says_nothing_of_the_claude_app_when_a_session_from_it_is_in_the_work_block(

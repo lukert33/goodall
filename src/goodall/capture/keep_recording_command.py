@@ -50,7 +50,9 @@ Decisions a reader would otherwise reverse-engineer:
   milliseconds between the two reads, and a lock on every hook would cost more.
 - It never takes what hooks noted they could not do (`take_hook_problems=False`),
   as `goodall check-time-limit` does not: when the warning's button runs it,
-  nobody reads its output, and the report would be lost.
+  nobody reads its output, and the report would be lost. For the same
+  reason it never takes what check-time-limit held about a work block it
+  closed (`read_by_person=False`, goodall.capture.held_closings).
 """
 
 import os
@@ -138,7 +140,9 @@ def keep_recording(
 
     ending = marker.self_ending(now)
     if ending is not None:
-        settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder, take_hook_problems=False)
+        settling = settle(
+            runner, eval_reading, now, timeline_builder=timeline_builder, take_hook_problems=False, read_by_person=False
+        )
         # Settling's warnings go to standard error, so they are shown even with --json.
         terminal.show_warnings(settling.warnings)
         return KeepRecordingResult(

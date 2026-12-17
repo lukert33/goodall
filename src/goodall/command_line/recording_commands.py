@@ -182,7 +182,7 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
             until_stopped=arguments.until_stopped,
         )
     if command_name == "check-time-limit":
-        return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_after_work_block)
+        return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_and_gap_warnings)
     if command_name == "icon-state":
         return run_icon_state(terminal, clock, as_json=arguments.json)
     note_request = NoteRequest(text=arguments.text, as_json=arguments.json, text_file=arguments.file, at=arguments.at)

@@ -37,6 +37,13 @@ Decisions a reader would otherwise reverse-engineer:
 - It never takes what hooks noted they could not do (`take_hook_problems=False`):
   that is reported once, and nobody reads this command's output, so taking
   it here would lose the report.
+- For the same reason, what settling would tell a person about the work
+  block it closes, the paragraph saying so and the warnings of work its
+  timeline entries leave out (goodall.attribution.timeline_gaps), is held
+  (`hold_closings=True`, goodall.capture.held_closings) and shown once at
+  the next goodall start, stop, pause or status a person reads
+  (goodall-bb6o, the project owner's choice of 2026-12-16). It is not
+  shown by a run of the menu bar icon, which drops what goodall prints.
 - The warning is remembered before it is shown, and stays remembered when
   it could not be shown (notifications turned off, say): a warning tried
   again every minute for five minutes would be worse than one missed. If
@@ -89,7 +96,15 @@ def run_check_time_limit(
         # command a person reads, which says what it recovered.
         return exit_codes.SUCCESS
     if marker.self_ending(now) is not None:
-        settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder, take_hook_problems=False)
+        settling = settle(
+            runner,
+            eval_reading,
+            now,
+            timeline_builder=timeline_builder,
+            take_hook_problems=False,
+            hold_closings=True,
+            read_by_person=False,
+        )
         show_settling(terminal, settling)
         return exit_codes.SUCCESS
     deadline = marker.deadline
