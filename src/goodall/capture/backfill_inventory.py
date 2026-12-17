@@ -81,8 +81,11 @@ Decisions a reader would otherwise reverse-engineer:
   one of its records inside the range names an interactive entrypoint:
   goodall's own run is headless, so such a record means a person resumed
   it, and the session is then listed whole, as the person's, as a work
-  block's copying keeps it. Goodall's record holds no end time, so the
-  session cannot be split by time. A Codex thread goodall's records name
+  block's copying keeps it. A fork of one (`claude --resume <id>
+  --fork-session`) has an id no record names but opens with what goodall
+  gave the model, so it is left out and counted too, interactive or not,
+  as copying keeps it apart (is_goodall_started_session). Goodall's record
+  holds no end time, so the session cannot be split by time. A Codex thread goodall's records name
   is left out the same way (`codex_goodall_started_thread_count`), since a
   thread has no entrypoint to tell a resumed one by. Each is counted only
   when the folders asked for choose it. The inventory reads no settings:
@@ -559,15 +562,29 @@ def find_history(
 
 
 def is_goodall_started_session(session: FoundSession, goodall_started: Collection[tuple[str, str]]) -> bool:
-    """True when goodall started `session` itself and no person worked in it in the range.
+    """True when goodall started `session` itself and no person worked in it in the range, or it forks one.
 
     Goodall's own run is headless. A person who resumes it afterwards does
     so in a terminal or the app, and from then on the session is theirs
     (ADR 0038), so one interactive record keeps the whole session.
+
+    A fork of one (`claude --resume <id> --fork-session`) has an id of its
+    own, so no record names it, but it opens with what goodall gave the
+    model, which may hold a note's prose (ADR 0031). It is left out whether
+    or not a person worked in it, as copying keeps it apart from
+    `transcripts/` whether or not they did
+    (agent_session_copies.is_fork_of_goodall_started_session), so the
+    inventory counts what a copy would not take as the person's.
     """
-    if (claude_family.APP_FAMILY.name, session.id) not in goodall_started:
+    if (claude_family.APP_FAMILY.name, session.id) in goodall_started:
+        return not session.has_interactive_record
+    if not goodall_started:
         return False
-    return not session.has_interactive_record
+    agent_session = AgentSession(id=session.id, folder=session.transcript.parent)
+    forked_from = claude_family.forked_from(agent_session)
+    if forked_from is None or (claude_family.APP_FAMILY.name, forked_from) not in goodall_started:
+        return False
+    return claude_family.opens_as_goodall_run(agent_session)
 
 
 def covers_any(
