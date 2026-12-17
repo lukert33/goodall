@@ -477,17 +477,19 @@ def record_heartbeat(
     now: datetime,
     claude_session: str | None = None,
     antigravity_conversation: str | None = None,
+    codex_thread: str | None = None,
 ) -> RunningWorkBlock | None:
     """Leave evidence that the active work block is still active now, and return it; None when none is.
 
     The hook calls this each time it fires, with the Claude Code session id
-    it was given (goodall.capture.hook) or the Antigravity conversation id
-    (goodall.capture.antigravity_hook), so the work block's record can list the
+    it was given (goodall.capture.hook), the Antigravity conversation id
+    (goodall.capture.antigravity_hook) or the Codex thread id
+    (goodall.capture.codex_hook), so the work block's record can list the
     agent sessions that fell inside it. An id that is not one (a lowercase
     UUID) is left out rather than stored, because it would make the record
-    invalid. `antigravity_conversation_id` is written only when there is
-    one, so a Claude Code heartbeat line is exactly as it was before
-    Antigravity had hooks.
+    invalid. `antigravity_conversation_id` and `codex_thread_id` are written
+    only when there is one, so a Claude Code heartbeat line is exactly as it
+    was before Antigravity and Codex had hooks.
     Nothing is recorded when no work block is active, including an overdue
     one: a heartbeat must never revive a forgotten work block.
 
@@ -502,6 +504,8 @@ def record_heartbeat(
         heartbeat["claude_session_id"] = claude_session
     if antigravity_conversation is not None and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(antigravity_conversation):
         heartbeat["antigravity_conversation_id"] = antigravity_conversation
+    if codex_thread is not None and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(codex_thread):
+        heartbeat["codex_thread_id"] = codex_thread
     line = json.dumps(heartbeat) + "\n"
     heartbeat_file = WorkBlockFiles(log_directory).heartbeat_file(work_block.id)
     try:

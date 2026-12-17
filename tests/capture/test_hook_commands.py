@@ -1,9 +1,9 @@
-"""Tests for the hook commands goodall writes into Claude Code's and Antigravity's settings.
+"""Tests for the hook commands goodall writes into Claude Code's, Antigravity's and Codex's settings.
 
 Each command is run the way the app runs it, through a shell, with a stand-in
 goodall program in tmp_path that does what a test needs: refuse, crash, hang
 up early, or be missing altogether. What is checked is what the app acts on:
-the exit code for Claude Code, the JSON printed for Antigravity.
+the exit code for Claude Code and Codex, the JSON printed for Antigravity.
 """
 
 import json
@@ -20,6 +20,7 @@ from goodall.capture.hook_commands import (
     GoodallHookCommand,
     antigravity_hook_command,
     claude_code_hook_command,
+    codex_hook_command,
     read_hook_command,
 )
 
@@ -185,12 +186,46 @@ def test_the_real_goodall_still_refuses_a_prompt_through_the_command(tmp_path: P
     assert completed.stderr.startswith("Goodall is not recording, so this prompt was not sent.")
 
 
+def test_a_codex_hook_lets_the_prompt_through_when_goodall_is_missing(tmp_path: Path) -> None:
+    missing_program = tmp_path / "removed" / "goodall"
+
+    completed = run_as_the_app(codex_hook_command(str(missing_program), "UserPromptSubmit"), tmp_path)
+
+    assert completed.returncode == 0
+    assert completed.stdout == completed.stderr == ""
+
+
+def test_the_real_goodall_refuses_a_codex_prompt_through_the_command(tmp_path: Path) -> None:
+    config_directory = tmp_path / "goodall-config"
+    config_directory.mkdir()
+    record_repo = tmp_path / "records"
+    record_repo.mkdir()
+    log_directory = tmp_path / "logs"
+    log_directory.mkdir()
+    (config_directory / "local-settings.toml").write_text(
+        "schema_version = 1\n"
+        'contributor = "ada-lovelace"\n'
+        'main_workstream = "research"\n'
+        f'record_repo = "{record_repo}"\n'
+        f'log_directory = "{log_directory}"\n'
+        'secrets_manager = "1password"\n'
+    )
+
+    completed = run_as_the_app(codex_hook_command(GOODALL_COMMAND, "UserPromptSubmit"), config_directory)
+
+    # Codex refuses only on exit 2 with words on standard error.
+    assert completed.returncode == 2
+    assert completed.stderr.startswith("Goodall is not recording, so this prompt was not sent.")
+
+
 def test_each_command_goodall_writes_is_read_back_as_fail_open() -> None:
     claude_code = read_hook_command(claude_code_hook_command("/usr/local/goodall/bin/goodall", "Stop"))
     antigravity = read_hook_command(antigravity_hook_command("/usr/local/goodall/bin/goodall", "Stop"))
 
     assert claude_code == GoodallHookCommand("/usr/local/goodall/bin/goodall", "Stop", False, True)
     assert antigravity == GoodallHookCommand("/usr/local/goodall/bin/goodall", "Stop", True, True)
+    codex = read_hook_command(codex_hook_command("/usr/local/goodall/bin/goodall", "Stop"))
+    assert codex == GoodallHookCommand("/usr/local/goodall/bin/goodall", "Stop", False, True, for_codex=True)
 
 
 def test_an_older_bare_command_is_read_back_as_not_fail_open() -> None:
@@ -210,7 +245,17 @@ def test_a_wrapped_command_with_a_script_goodall_did_not_write_is_not_fail_open(
 
 @pytest.mark.parametrize(
     "command",
-    ["", "echo hi", "/usr/bin/other hook Stop", "goodall status", "goodall hook a b", "/bin/sh -c 'echo' x y", "'"],
+    [
+        "",
+        "echo hi",
+        "/usr/bin/other hook Stop",
+        "goodall status",
+        "goodall hook a b",
+        "goodall hook codex",
+        "goodall hook codex Stop extra",
+        "/bin/sh -c 'echo' x y",
+        "'",
+    ],
 )
 def test_anything_else_is_not_a_goodall_hook_command(command: str) -> None:
     assert read_hook_command(command) is None
