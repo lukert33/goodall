@@ -244,6 +244,9 @@ def put_back_in_the_queue(
             f"{SEEN_AT_KEY}={newest}",
             "--set-metadata",
             f"{BRANCH_KEY}={pull_request.head}",
+            # Feedback is a send-back that counts, even if a conflict sent the issue back first.
+            "--unset-metadata",
+            factory_runner.CONFLICT_SEND_BACK_KEY,
         ]
     )
     record_owner_comments_queued(pull_request, feedback, issue_id, seat_key)
@@ -350,7 +353,8 @@ def park_instead(
         issue_id,
         f"The factory parked this issue: {why}, and the {seat_key} seat has "
         f"already used its {factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED} attempts (the first build counts "
-        "as one, each send-back as another). The feedback is on the pull request. It stays assigned to "
+        "as one, each send-back as another, except one for a merge conflict alone). The feedback is on the "
+        "pull request. It stays assigned to "
         f"{seat_key} and is in no queue.\n\nTo send it back once you have looked: `bd update {issue_id} "
         f"--status open --remove-label {factory_runner.PARKED} --remove-label {factory_runner.NEEDS_HUMAN_INPUT} "
         f"--add-label {factory_runner.READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
