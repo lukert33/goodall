@@ -135,7 +135,12 @@ the rest of the range as metadata. The code that finds a step's record is
    notes and mistakes leave only as the annotations above, so their
    entries carry no record. A highlighted step whose record cannot be
    found (its file moved, or its line gone) carries none either; a file
-   that cannot be read is counted in a warning, never named.
+   that cannot be read is counted in a warning, never named. A record is
+   found by its line's number, so the line must still be the one the
+   entry came from: its time (`timestamp`, or an Antigravity step's
+   `created_at`) must be the entry's. A line with another time carries no
+   record, and the lines are counted in a warning
+   (`metadata_export_highlighted_lines_changed`), never named.
 7. **Where it goes.** In `timeline.json`, each highlighted entry gets
    `record` after its other keys: the redacted part, a text, a list or a
    dictionary as the record holds it, or `null` when it has none. No other

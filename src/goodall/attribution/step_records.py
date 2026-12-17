@@ -38,6 +38,14 @@ Decisions a reader would otherwise reverse-engineer:
 - The pointer's path is inside one of the folders the timeline was read
   from, by `kept_in`. Codex may have more than one, so the first folder
   that holds the file is the one.
+- A record is found by its line's number, so the line is checked to be
+  the one the entry came from before any of it is carried: its time (a
+  Claude or Codex line's `timestamp`, an Antigravity step's `created_at`)
+  must be the entry's. A line whose time differs gives no record, and one
+  sentence in `changed`, which names the file and the line and never what
+  is in it. Raw records are never edited, so a differing line means the
+  file was replaced since the timeline read it, and its words may be
+  another step's.
 - It never raises for anything on the disk. A file that is gone or cannot
   be read is one sentence in `problems`, which names the file and never
   what is in it; a line that is not in its file gives no record and no
@@ -47,11 +55,13 @@ Standard library only.
 """
 
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from goodall.attribution.session_words import read_pointed_at
 from goodall.attribution.timeline_entries import SOURCE_ANTIGRAVITY, SOURCE_CLAUDE, SOURCE_CODEX, TimelineEntry
+from goodall.capture.source_applications import zoned_time
 
 # The sources whose entries have a record to give: the agent apps' own.
 SOURCES_WITH_RECORDS = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ANTIGRAVITY)
@@ -71,13 +81,18 @@ DROPPED_KEYS = (
 )
 
 
+# The key that holds a line's time, by the source of its entry: the time the timeline gave the entry.
+TIME_KEYS = {SOURCE_CLAUDE: "timestamp", SOURCE_CODEX: "timestamp", SOURCE_ANTIGRAVITY: "created_at"}
+
+
 def records_of_steps(
-    entries: Sequence[TimelineEntry], folders: dict[str, list[Path]], problems: list[str]
+    entries: Sequence[TimelineEntry], folders: dict[str, list[Path]], problems: list[str], changed: list[str]
 ) -> list[object | None]:
     """The record of each entry, in the order given: a JSON value, or None when it has none or it cannot be read.
 
     `folders` are the folders the timeline was read from, by `kept_in`.
-    What cannot be read is a sentence added to `problems`.
+    What cannot be read is a sentence added to `problems`; a line that is
+    no longer the one the entry came from is a sentence added to `changed`.
     """
     # Each file is read once, for all the lines its entries point at.
     entries_by_file: dict[Path, list[TimelineEntry]] = {}
@@ -103,8 +118,25 @@ def records_of_steps(
         if line is None:
             records.append(None)
             continue
+        if not is_the_line_of(entry, line):
+            sentence = f"Line {entry.position} of {file} is no longer the line the timeline read there."
+            if sentence not in changed:
+                changed.append(sentence)
+            records.append(None)
+            continue
         records.append(part_of_line(entry, line))
     return records
+
+
+def is_the_line_of(entry: TimelineEntry, line: dict[str, Any]) -> bool:
+    """True when `line` is the one `entry` came from: it carries the time the timeline gave the entry.
+
+    The timeline gives every entry of a line that line's own time, and
+    keeps it to the microsecond, so the two are equal unless the line is
+    another one.
+    """
+    moment: datetime | None = zoned_time(line, TIME_KEYS[entry.source])
+    return moment is not None and moment == entry.started_at
 
 
 def file_pointed_at(entry: TimelineEntry, folders: dict[str, list[Path]], problems: list[str]) -> Path | None:

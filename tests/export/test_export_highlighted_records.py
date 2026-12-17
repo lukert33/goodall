@@ -346,3 +346,31 @@ def test_an_eval_export_of_highlighted_records_reads_the_log_directorys_copy_and
     assert len(document["notes_and_mistakes"]) == 2  # type: ignore[arg-type]
     assert PROMPT_TEXT not in everything_readable_in(export_folder)
     assert fingerprints(eval_account.log_directory / "transcripts") == before
+
+
+def test_a_highlighted_line_replaced_since_the_timeline_read_it_carries_no_record_and_is_warned_of(
+    eval_account: EvalAccount, tmp_path: Path
+) -> None:
+    eval_with_a_note_and_a_mistake(eval_account)
+    copy = next((eval_account.log_directory).rglob(f"{SESSION_ID}.jsonl"))
+    copy_path = copy.relative_to(eval_account.log_directory).as_posix()
+    incident = write_highlight_file(tmp_path, "log_directory", copy_path, 4)
+    arguments = ["export", "metadata", "--incident", str(incident), "--highlighted-records", "--json"]
+    first = run_goodall(arguments, fake_runner(), BLOCK_END + timedelta(minutes=1))
+    assert first.exit_code == exit_codes.SUCCESS, first.standard_error
+    # The built timeline stays; the copy's fourth line is now a line from another moment.
+    lines = copy.read_text(encoding="utf-8").splitlines()
+    replaced = json.loads(lines[3])
+    replaced["timestamp"] = "2026-01-01T00:00:00.000Z"
+    replaced["message"]["content"] = [{"type": "text", "text": "MADE-UP-WORDS of another step."}]
+    lines[3] = json.dumps(replaced)
+    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    run = run_goodall(arguments, fake_runner(), BLOCK_END + timedelta(minutes=2))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    export_folder = eval_account.log_directory / "exports" / "metadata"
+    assert [entry["record"] for entry in entries_with_records(exported_timeline(export_folder))] == [None]
+    assert "MADE-UP-WORDS" not in everything_readable_in(export_folder)
+    warning_kinds = [warning["kind"] for warning in json.loads(run.standard_output)["warnings"]]
+    assert "metadata_export_highlighted_lines_changed" in warning_kinds

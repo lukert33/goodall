@@ -554,14 +554,16 @@ def carry_highlighted_records(
     entry a highlight covers whose record cannot be read, or whose source
     keeps none (goodall.attribution.step_records), has `record` set to
     None, so a reader still sees that it was highlighted. Records that
-    could not be read are counted in a warning, never named.
+    could not be read, and lines that are no longer the ones the timeline
+    read, are counted in a warning each, never named.
     """
     indexes = highlighted_entry_indexes(report, header_entries, folders)
     entries = []
     for index in indexes:
         entries.append(header_entries[index].entry)
     problems: list[str] = []
-    records = step_records.records_of_steps(entries, folders, problems)
+    changed: list[str] = []
+    records = step_records.records_of_steps(entries, folders, problems, changed)
     carried = set()
     for index, record in zip(indexes, records, strict=True):
         if record is None:
@@ -571,6 +573,8 @@ def carry_highlighted_records(
         carried.add(index)
     if problems:
         result.warnings.append(highlighted_records_left_out_warning(len(problems)))
+    if changed:
+        result.warnings.append(highlighted_lines_changed_warning(len(changed)))
     return frozenset(carried)
 
 
@@ -1808,6 +1812,29 @@ def highlighted_records_left_out_warning(problem_count: int) -> Failure:
         what_to_do_next=(
             "Nothing needs doing to share what was exported. If a file was moved or deleted since, the record is "
             "gone from this Mac too."
+        ),
+    )
+
+
+def highlighted_lines_changed_warning(changed_count: int) -> Failure:
+    """The warning for highlighted steps whose line is no longer the one the timeline read: they carry no record.
+
+    Only the count is said, for the reason in timeline_not_built_failure.
+    """
+    lines, are, ones = ("line", "is", "one") if changed_count == 1 else ("lines", "are", "ones")
+    return Failure(
+        kind="metadata_export_highlighted_lines_changed",
+        what_happened=(
+            f"{changed_count} highlighted {lines} in the raw records {are} no longer the {ones} goodall's timeline "
+            "read there, so those steps carry no record (their `record` is null)."
+        ),
+        why=(
+            "A step's record is found by its line, and a line with another time may hold another step's words. "
+            "The file was replaced since the timeline was built."
+        ),
+        what_to_do_next=(
+            "Nothing needs doing to share what was exported. To carry those records, run goodall timeline --rebuild, "
+            "check that the incident file's highlights still name the steps you mean, and run the command again."
         ),
     )
 

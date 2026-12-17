@@ -8,7 +8,7 @@ highlighted steps").
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 from goodall.attribution.step_records import records_of_steps
@@ -24,9 +24,11 @@ def entry(
     position: int | None,
     content_block: int | None = None,
     kind: str = "entry",
+    at: datetime = AT,
+    label_rule: str | None = None,
 ) -> TimelineEntry:
     return TimelineEntry(
-        started_at=AT,
+        started_at=at,
         duration_seconds=None,
         source=source,
         kind=kind,
@@ -34,6 +36,7 @@ def entry(
         raw_record=RawRecordPointer(kept_in, PurePosixPath(path)),
         position=position,
         content_block=content_block,
+        label_rule=label_rule,
     )
 
 
@@ -67,7 +70,7 @@ def test_a_claude_content_block_is_the_steps_record_without_its_id_or_tool_name(
     ]
     problems: list[str] = []
 
-    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems)
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems, [])
 
     assert records == [{"type": "text", "text": "A made-up reply."}, {"type": "tool_use", "input": {"a": "b"}}]
     assert problems == []
@@ -94,7 +97,7 @@ def test_a_claude_line_with_no_content_block_is_its_messages_content_and_never_i
         entry("claude", "claude_projects", "project/session.jsonl", 2, None, "entry"),
     ]
 
-    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [])
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [], [])
 
     assert records == ["A made-up prompt.", [{"type": "tool_result", "content": "Output."}]]
 
@@ -118,11 +121,11 @@ def test_a_codex_item_is_its_payload_without_its_call_id_or_tool_name(tmp_path: 
         ],
     )
     entries = [
-        entry("codex", "codex_home", "sessions/rollout.jsonl", 2, None, "tool_call"),
-        entry("codex", "codex_home", "sessions/rollout.jsonl", 3, 0, "message_text"),
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 2, None, "tool_call", AT + timedelta(seconds=1)),
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 3, 0, "message_text", AT + timedelta(seconds=2)),
     ]
 
-    records = records_of_steps(entries, {"codex_home": [tmp_path / "elsewhere", tmp_path]}, [])
+    records = records_of_steps(entries, {"codex_home": [tmp_path / "elsewhere", tmp_path]}, [], [])
 
     assert records == [
         {"type": "function_call", "arguments": '{"x": 1}'},
@@ -140,9 +143,10 @@ def test_an_antigravity_step_is_the_step_without_its_index_or_its_time_to_the_se
         "content": "A made-up plan.",
     }
     write_lines(tmp_path / "antigravity" / "brain" / "c" / "transcript_full.jsonl", [step])
-    entries = [entry("antigravity", "gemini_folder", "antigravity/brain/c/transcript_full.jsonl", 1)]
+    transcript = "antigravity/brain/c/transcript_full.jsonl"
+    entries = [entry("antigravity", "gemini_folder", transcript, 1, at=AT + timedelta(seconds=7))]
 
-    records = records_of_steps(entries, {"gemini_folder": [tmp_path]}, [])
+    records = records_of_steps(entries, {"gemini_folder": [tmp_path]}, [], [])
 
     assert records == [{"source": "MODEL", "type": "PLANNER_RESPONSE", "status": "DONE", "content": "A made-up plan."}]
 
@@ -153,7 +157,7 @@ def test_activitywatch_and_the_record_repo_give_no_record(tmp_path: Path) -> Non
         entry("record_repo", "record_repo", "notes/note.toml", None, None, "note"),
     ]
 
-    records = records_of_steps(entries, {"log_directory": [tmp_path], "record_repo": [tmp_path]}, [])
+    records = records_of_steps(entries, {"log_directory": [tmp_path], "record_repo": [tmp_path]}, [], [])
 
     assert records == [None, None]
 
@@ -172,9 +176,30 @@ def test_a_record_that_cannot_be_found_or_read_gives_none_and_a_problem_that_hol
     ]
     problems: list[str] = []
 
-    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems)
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems, [])
 
     assert records == [None, None, None, None]
     # The missing file and the folder where a file was: each a problem. A line not in its file is no problem.
     assert len(problems) == 2
     assert "MADE-UP-WORDS" not in " ".join(problems)
+
+
+def test_a_line_that_is_no_longer_the_one_the_entry_came_from_gives_none_and_is_counted(tmp_path: Path) -> None:
+    # The timeline read the prompt at 09:00; since then a line at another time took its place.
+    moved_line: dict[str, object] = {
+        **CLAUDE_ENVELOPE,
+        "timestamp": "2026-12-01T10:30:00.000Z",
+        "type": "user",
+        "message": {"role": "user", "content": "MADE-UP-WORDS of another step."},
+    }
+    write_lines(tmp_path / "project" / "session.jsonl", [moved_line])
+    entries = [entry("claude", "claude_projects", "project/session.jsonl", 1, None, "typed_prompt")]
+    problems: list[str] = []
+    changed: list[str] = []
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, problems, changed)
+
+    assert records == [None]
+    assert problems == []
+    assert len(changed) == 1
+    assert "MADE-UP-WORDS" not in changed[0]
