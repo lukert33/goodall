@@ -43,6 +43,8 @@ from test_export_metadata import (
 from claude_code_history import SyntheticHistory, encoded_project_folder_name, set_up_goodall, write_synthetic_history
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner
+from goodall.export.metadata_export import redacted_record
+from goodall.export.redaction import Redactor
 
 # Imported so pytest finds the fixture; named here so the import is used.
 EVAL_ACCOUNT_FIXTURE = eval_account
@@ -379,3 +381,15 @@ def test_a_highlighted_line_replaced_since_the_timeline_read_it_carries_no_recor
     assert "MADE-UP-WORDS" not in everything_readable_in(export_folder)
     warning_kinds = [warning["kind"] for warning in json.loads(run.standard_output)["warnings"]]
     assert "metadata_export_highlighted_lines_changed" in warning_kinds
+
+
+def test_two_keys_of_a_record_that_redact_to_the_same_text_both_keep_their_values() -> None:
+    record = {"type": "tool_use", "input": {"Zebra-notes.txt": "first value", "zebra-notes.txt": "second value"}}
+
+    redacted = redacted_record(record, Redactor(["Zebra"]))
+
+    assert isinstance(redacted, dict)
+    tool_input = redacted["input"]
+    assert isinstance(tool_input, dict)
+    assert sorted(tool_input.values()) == ["first value", "second value"]
+    assert "Zebra" not in json.dumps(tool_input) and "zebra" not in json.dumps(tool_input)

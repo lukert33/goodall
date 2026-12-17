@@ -586,12 +586,19 @@ def redacted_record(value: object, redactor: Redactor, key: str | None = None) -
     and its keys can be anything, a file's name among them, so here they
     pass through redaction like any other text. `key` is the key a value
     sits under, which tells redact_value when a text is an id.
+
+    Two keys can redact to the same text (`Zebra.txt` and `zebra.txt`, with
+    "Zebra" in the term list, are both `[TERM_1].txt`), and a dictionary
+    holds one value for a key, so the second is told apart by a number
+    after it, `[TERM_1].txt (2)`: no value is lost on the way out.
     """
     if isinstance(value, dict):
         redacted_dictionary: dict[object, object] = {}
         for item_key, item in value.items():
             item_key_text = item_key if isinstance(item_key, str) else None
             new_key = redactor.redact_text(item_key) if isinstance(item_key, str) else item_key
+            if isinstance(new_key, str):
+                new_key = key_not_yet_in(new_key, redacted_dictionary)
             redacted_dictionary[new_key] = redacted_record(item, redactor, item_key_text)
         return redacted_dictionary
     if isinstance(value, list):
@@ -600,6 +607,16 @@ def redacted_record(value: object, redactor: Redactor, key: str | None = None) -
             redacted_items.append(redacted_record(item, redactor, key))
         return redacted_items
     return redactor.redact_value(value, key)
+
+
+def key_not_yet_in(key: str, dictionary: dict[object, object]) -> str:
+    """`key`, or when `dictionary` holds it already, `key (2)`, `key (3)` and so on: the first it does not hold."""
+    if key not in dictionary:
+        return key
+    number = 2
+    while f"{key} ({number})" in dictionary:
+        number += 1
+    return f"{key} ({number})"
 
 
 def activity_for_preview(request: MetadataExportRequest, problems: list[str]) -> WorkBlockActivity | None:

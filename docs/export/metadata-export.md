@@ -152,7 +152,10 @@ the rest of the range as metadata. The code that finds a step's record is
    list: for an eval's export, this eval's; for a preview, the one this
    account's local settings name, when there is one. One redactor serves
    the whole export, so a value is the same placeholder in the evidence
-   header, the annotations and the records.
+   header, the annotations and the records. Two keys of one dictionary
+   that redact to the same text (`Zebra.txt` and `zebra.txt`, with "Zebra"
+   in the term list) both keep their values: the second key gets a number
+   after it, `[TERM_1].txt (2)`.
 5. **Where it is read.** Where the timeline read it: the log directory's
    copies for an eval, and Claude Code's projects folder, Codex's folders
    and `~/.gemini`, in place, for a preview of the history, which reads
