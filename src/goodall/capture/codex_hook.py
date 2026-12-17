@@ -125,15 +125,16 @@ def run_codex_hook(event_name: str | None, terminal: Terminal, clock: Clock) -> 
 def read_fields(hook_input_text: str | None) -> dict[str, object] | None:
     """The JSON object Codex sent, or None when there is none. Never raises.
 
-    Input nested too deep for Python's json raises RecursionError, not
-    JSONDecodeError, and is taken as no object like any other input that
-    is not JSON.
+    Input nested too deep for Python's json raises RecursionError, and an
+    integer of more than 4,300 digits raises ValueError, of which
+    JSONDecodeError is one kind; both are taken as no object like any
+    other input that is not JSON.
     """
     if hook_input_text is None:
         return None
     try:
         fields = json.loads(hook_input_text)
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):
         return None
     if not isinstance(fields, dict):
         return None

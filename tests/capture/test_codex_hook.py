@@ -199,6 +199,59 @@ def test_unreadable_input_during_a_work_block_goes_through_with_a_notice_and_a_h
     assert heartbeat_threads(eval_account.log_directory, work_block) == [None]
 
 
+def test_input_holding_an_integer_too_long_to_parse_goes_through_with_a_notice(tmp_path: Path) -> None:
+    # Valid JSON, but Python's json raises ValueError on an integer of more
+    # than 4,300 digits. A traceback would let the prompt through with no
+    # notice, by the fail-open wrapper.
+    eval_account = make_eval_account(tmp_path)
+    work_block = start_work_block(eval_account.log_directory)
+
+    completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], '{"x": ' + "9" * 5000 + "}")
+
+    assert "Codex" in shown_notice(completed)
+    assert heartbeat_threads(eval_account.log_directory, work_block) == [None]
+
+
+def test_valid_input_with_no_thread_id_goes_through_with_a_notice_and_a_heartbeat(tmp_path: Path) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block = start_work_block(eval_account.log_directory)
+    fields = json.loads(prompt_input())
+    del fields["session_id"]
+
+    completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], json.dumps(fields))
+
+    assert "Codex" in shown_notice(completed)
+    assert heartbeat_threads(eval_account.log_directory, work_block) == [None]
+
+
+def test_a_prompt_goes_through_with_a_notice_when_local_settings_are_broken_without_quoting_them(
+    tmp_path: Path,
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    # A secret pasted by mistake, unquoted, so the file is not valid TOML.
+    settings_file = eval_account.config_directory / "local-settings.toml"
+    settings_file.write_text(settings_file.read_text() + "contributor_token = sk-ant-api03-pastedbymistake\n")
+
+    completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
+
+    assert "goodall doctor" in shown_notice(completed)
+    assert "pastedbymistake" not in completed.stdout
+
+
+def test_a_prompt_goes_through_with_a_notice_when_the_log_directory_cannot_be_reached_without_naming_it(
+    tmp_path: Path,
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    start_work_block(eval_account.log_directory)
+    # As when the external drive holding the log directory is unplugged.
+    eval_account.log_directory.rename(tmp_path / "unplugged")
+
+    completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
+
+    assert "log directory" in shown_notice(completed)
+    assert str(eval_account.log_directory) not in completed.stdout
+
+
 def test_unreadable_input_with_no_work_block_is_still_refused(tmp_path: Path) -> None:
     eval_account = make_eval_account(tmp_path)
 

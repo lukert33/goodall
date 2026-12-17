@@ -262,8 +262,10 @@ def read_hook_fields(text: str | None) -> dict[str, object] | str:
     """The JSON object Claude Code sent, or the hook_problems.INPUT_PROBLEMS word for why there is none.
 
     The only place hook input is parsed. Never raises: input nested too
-    deep for Python's json raises RecursionError, not JSONDecodeError, and
-    is taken as `not_json` like any other input that is not JSON. The word
+    deep for Python's json raises RecursionError, and an integer of more
+    than 4,300 digits raises ValueError, of which JSONDecodeError is one
+    kind; both are taken as `not_json` like any other input that is not
+    JSON. The word
     is fixed, so what is noted holds nothing of the input, which carries
     the person's prompt.
     """
@@ -271,7 +273,7 @@ def read_hook_fields(text: str | None) -> dict[str, object] | str:
         return "empty"
     try:
         fields = json.loads(text)
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):
         return "not_json"
     if not isinstance(fields, dict):
         return "not_json"

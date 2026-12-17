@@ -2,7 +2,10 @@
 
 Codex runs `goodall hook codex <event>` when each of its hooks fires: the
 `codex` command line and the Codex inside the ChatGPT desktop app both run
-hooks through the same engine. This page shows the hooks file and what
+hooks through the same engine. That the desktop window runs these hooks is
+inferred, not seen: the spike of 2026-12-17 drove `codex exec` and
+`codex app-server`, which the desktop app uses, and never the window
+itself. This page shows the hooks file and what
 Codex does with it. `goodall onboard` does not install it yet, and
 `goodall doctor` does not check it yet: both are the setup seat's to build,
 from what this page says must be true. The Claude Code counterpart is
@@ -15,7 +18,7 @@ from what this page says must be true. The Claude Code counterpart is
 | --- | --- | --- |
 | `UserPromptSubmit` | The prompt gate. With a work block active it records a heartbeat naming the Codex thread and the prompt goes through. Otherwise it refuses the prompt before the model is called and says what to do, usually to choose Record work block from goodall's menu bar icon or run `goodall start`. After you chose to pause or stop, and until you record again, it lets the prompt through and records nothing, as Claude Code's gate does. | Yes: it refuses the prompt. |
 | `SessionStart` | Records a heartbeat when a thread starts or is resumed. | Never. |
-| `PostToolUse` | Records a heartbeat after each tool call. | Never. |
+| `PostToolUse` | Records a heartbeat after each tool call. Never seen firing: the spike's model made no tool calls. | Never. |
 | `Stop` | Records a heartbeat when the agent finishes a turn. | Never. |
 | `SessionEnd` | Records a heartbeat when a thread ends. | Never. |
 
