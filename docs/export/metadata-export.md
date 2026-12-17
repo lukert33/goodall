@@ -130,12 +130,12 @@ the rest of the range as metadata. The code that finds a step's record is
    | --- | --- |
    | Claude Code: a reply's words, reasoning | `type`, and `text` or `thinking` |
    | Claude Code: a tool call | `type`, `input` |
-   | Claude Code: a tool's result | `type`, `content` (each block of it by this table), `is_error` |
+   | Claude Code: a tool's result | `type`, `content` (each block of it by this table, or a dictionary of the tool's own, with no `type`, as its JSON text), `is_error` |
    | Claude Code: a queued prompt | `type`, `prompt` (each block of it by this table) |
    | Codex: a message | `type`, `role`, `content` (each item: `type`, `text`) |
    | Codex: reasoning | `type`, `summary` and `content` (each item: `type`, `text`) |
    | Codex: a tool call | `type`, and `arguments`, or `input` and `status` |
-   | Codex: a tool's output | `type`, `output` (a text, or each item: `type`, `text`) |
+   | Codex: a tool's output | `type`, `output` (a text, each item: `type`, `text`, or a dictionary of the tool's own, with no `type`, as its JSON text) |
    | Codex: a shell call | `type`, `action` (of it: `type`, `command`), `status` |
    | Antigravity: a step | `source`, `type`, `status`, `content`, `thinking`, `tool_calls` (each: `args`) |
    | Any other kind | `type` |
@@ -151,7 +151,10 @@ the rest of the range as metadata. The code that finds a step's record is
    second (`created_at`, `timestamp`, `step_index`). A tool call's input
    and a tool's own output are carried whole, every key in them, since
    they are the agent's and the tool's words: a `name` inside a tool's
-   input is whatever the agent meant by it.
+   input is whatever the agent meant by it. A tool's output that is a
+   dictionary of its own, where the format has a text or a list of parts,
+   is carried as its JSON text, so every word of it, an `id`'s value
+   included, passes the redaction below as one text.
 4. **Redacted.** Every text in the record, and every key of a dictionary
    in it (a tool's input can be keyed by a file's name), passes redaction
    policy version 0 (`redaction-rules.md`), with the record repo's term

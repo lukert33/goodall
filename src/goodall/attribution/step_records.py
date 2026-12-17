@@ -60,7 +60,8 @@ Decisions a reader would otherwise reverse-engineer:
   key inside them (a `name`, an `id`) means whatever the agent meant by
   it. Only where the agent app's own format holds them (a tool result's
   list of blocks, Codex's content items) is each block passed through
-  CARRIED again.
+  CARRIED again, and a tool's output that is a dictionary of its own,
+  with no `type`, is carried as its JSON text (see `carried`).
 - The pointer's path is inside one of the folders the timeline was read
   from, by `kept_in`. Codex may have more than one, so the first folder
   that holds the file is the one.
@@ -80,6 +81,7 @@ Decisions a reader would otherwise reverse-engineer:
 Standard library only.
 """
 
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -106,6 +108,13 @@ CLAUDE_ATTACHMENT = "claude_attachment"
 CODEX_PAYLOAD = "codex_payload"
 CODEX_CONTENT_ITEM = "codex_content_item"
 CODEX_SHELL_ACTION = "codex_shell_action"
+# A tool's own output, in the format of the table each names. Where the
+# format would have a list of its parts, or a text, a tool may give a
+# dictionary of its own (`{"stdout": ..., "exit_code": ...}`), with no
+# `type`: that is carried as its JSON text, every key and value of it.
+CLAUDE_TOOL_OUTPUT = "claude_tool_output"
+CODEX_TOOL_OUTPUT = "codex_tool_output"
+TOOL_OUTPUT_FORMATS = {CLAUDE_TOOL_OUTPUT: CLAUDE_BLOCK, CODEX_TOOL_OUTPUT: CODEX_CONTENT_ITEM}
 ANTIGRAVITY_STEP = "antigravity_step"
 ANTIGRAVITY_TOOL_CALL = "antigravity_tool_call"
 CARRIED: dict[str, dict[str, dict[str, str]]] = {
@@ -115,7 +124,7 @@ CARRIED: dict[str, dict[str, dict[str, str]]] = {
         "thinking": {"type": WHOLE, "thinking": WHOLE},
         "tool_use": {"type": WHOLE, "input": WHOLE},
         "server_tool_use": {"type": WHOLE, "input": WHOLE},
-        "tool_result": {"type": WHOLE, "content": CLAUDE_BLOCK, "is_error": WHOLE},
+        "tool_result": {"type": WHOLE, "content": CLAUDE_TOOL_OUTPUT, "is_error": WHOLE},
     },
     # A Claude Code line with no message: a prompt queued while the agent was busy.
     CLAUDE_ATTACHMENT: {
@@ -126,9 +135,9 @@ CARRIED: dict[str, dict[str, dict[str, str]]] = {
         "message": {"type": WHOLE, "role": WHOLE, "content": CODEX_CONTENT_ITEM},
         "reasoning": {"type": WHOLE, "summary": CODEX_CONTENT_ITEM, "content": CODEX_CONTENT_ITEM},
         "function_call": {"type": WHOLE, "arguments": WHOLE},
-        "function_call_output": {"type": WHOLE, "output": CODEX_CONTENT_ITEM},
+        "function_call_output": {"type": WHOLE, "output": CODEX_TOOL_OUTPUT},
         "custom_tool_call": {"type": WHOLE, "input": WHOLE, "status": WHOLE},
-        "custom_tool_call_output": {"type": WHOLE, "output": CODEX_CONTENT_ITEM},
+        "custom_tool_call_output": {"type": WHOLE, "output": CODEX_TOOL_OUTPUT},
         "local_shell_call": {"type": WHOLE, "action": CODEX_SHELL_ACTION, "status": WHOLE},
     },
     # A Codex shell call's `action`: the command alone. Beside it Codex keeps
@@ -279,7 +288,24 @@ def carried(part: object, table: str) -> object:
     text where it could be a list of blocks. A list is carried part by
     part. A dictionary keeps only the keys its kind names, in the order the
     record has them; one of a kind not named keeps only its `type`.
+
+    A tool's output (TOOL_OUTPUT_FORMATS) that is a dictionary with no
+    `type` is the tool's own, not a part of the format, so it is carried as
+    its JSON text. Carried whole as a dictionary, a value under a key such
+    as `id` would skip the redaction policy's guess at random-looking
+    secrets; as one text, every word of it passes the policy like any other
+    tool output. Non-ASCII is kept as it is, so a term in the person's list
+    is still found.
     """
+    if table in TOOL_OUTPUT_FORMATS:
+        if isinstance(part, dict) and not isinstance(part.get("type"), str):
+            return json.dumps(part, ensure_ascii=False)
+        if isinstance(part, list):
+            parts = []
+            for item in part:
+                parts.append(carried(item, table))
+            return parts
+        table = TOOL_OUTPUT_FORMATS[table]
     if isinstance(part, list):
         parts = []
         for item in part:
