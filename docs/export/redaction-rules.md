@@ -154,7 +154,10 @@ the export stops, writes nothing, and says to look in the term list.
   `--highlighted-records` it carries the records of the steps the person
   highlighted through them too, read in place from the history on this
   Mac as well as from an eval's copies, and no other step's
-  (`metadata-export.md`, "The records of the highlighted steps").
+  (`metadata-export.md`, "The records of the highlighted steps"). Like
+  the Scout export's `--redact`, it stops when a term list is there and
+  cannot be read, whenever it carries words, and an export of the
+  highlighted steps' records with no term list says where one goes.
 - The database's `goodall-export.json` holds
   `"redaction_policy_version": "0"`, beside `rules_versions`, and every
   transcript's metadata holds `goodall_redaction_policy_version`. An

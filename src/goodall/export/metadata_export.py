@@ -300,6 +300,10 @@ class MetadataExportResult:
     # True when the records of the highlighted steps were asked for; `counts`
     # says how many the export holds, which may be none.
     asked_for_highlighted_records: bool = False
+    # The person's term list the words passed, when one was looked for
+    # (None when there is no record repo to hold one), and whether it is there.
+    term_list: Path | None = None
+    term_list_found: bool = False
     agent_apps_left_out: tuple[str, ...] = ()
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
@@ -420,10 +424,18 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             return failed(result, failure)
         record_repo = eval_reading.local_settings.record_repo.path
         record_repo_or_none = record_repo
+        term_list = record_repo / TERM_LIST_FILE_NAME
         try:
-            terms = read_term_list(record_repo / TERM_LIST_FILE_NAME)
+            terms = read_term_list(term_list)
         except (OSError, UnicodeDecodeError):
+            # Words leave only with an incident file, the annotations or the
+            # records: then exporting without the terms the person listed
+            # would leave in what they asked to have replaced.
+            if report is not None or request.notes_and_mistakes or request.highlighted_records:
+                return failed(result, term_list_unreadable_failure(term_list))
             terms = []
+        result.term_list = term_list
+        result.term_list_found = term_list.exists()
         reading = read_eval(runner, clock, record_repo, log_directory)
     if isinstance(reading, Failure):
         return failed(result, reading)
@@ -481,11 +493,16 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         # A preview has no eval, so it reads no term list for the person's
         # incident words. Notes and mistakes come from a record repo, whose
         # term list is the person's own list of what to replace in them,
-        # and in the records of the highlighted steps.
+        # and in the records of the highlighted steps. One that is there
+        # and cannot be read stops the export, as `goodall export scout
+        # --redact` does.
+        term_list = record_repo_or_none / TERM_LIST_FILE_NAME
         try:
-            terms = read_term_list(record_repo_or_none / TERM_LIST_FILE_NAME)
+            terms = read_term_list(term_list)
         except (OSError, UnicodeDecodeError):
-            terms = []
+            return failed(result, term_list_unreadable_failure(term_list))
+        result.term_list = term_list
+        result.term_list_found = term_list.exists()
     redactor = Redactor(terms)
     recorded_counts = (
         gathered.count_of(notes_and_mistakes.KIND_NOTE),
@@ -1722,6 +1739,23 @@ The rules that decided what each entry holds, by version:
 """
 
 
+def show_term_list(terminal: Terminal, result: MetadataExportResult) -> None:
+    """Say which term list the records passed, or that there was none and where one goes, as Scout's --redact does."""
+    if result.term_list is None:
+        terminal.show_paragraph(
+            "No record repo is set up on this account, so there is no term list, and no names were replaced. "
+            "To have the names of people, customers and projects replaced, set goodall up with goodall onboard, "
+            "write them in redaction-terms.txt in its record repo, one per line, and run the command again."
+        )
+    elif result.term_list_found:
+        terminal.show_paragraph(f"The words passed your term list, {result.term_list}.")
+    else:
+        terminal.show_paragraph(
+            f"There is no term list at {result.term_list}, so no names were replaced. To have the names of people, "
+            "customers and projects replaced, write them in that file, one per line, and run the command again."
+        )
+
+
 # ---------------------------------------------------------------------------
 # Failures
 
@@ -1823,6 +1857,26 @@ def notes_or_mistakes_left_out_warning(unreadable_count: int) -> Failure:
         ),
         why="Which files they are is not shown here, because their names hold a contributor's id.",
         what_to_do_next=("Nothing needs doing to share what was exported. To see which records, run goodall logs."),
+    )
+
+
+def term_list_unreadable_failure(term_list: Path) -> Failure:
+    """The failure for a term list that is there and cannot be read as text, when the export carries words.
+
+    The same kind and words as `goodall export scout --redact`'s
+    (goodall.export.scout_export), so a person meets one failure for one problem.
+    """
+    return Failure(
+        kind="term_list_unreadable",
+        what_happened=f"goodall could not read your term list, {term_list}, as text. Nothing was exported.",
+        why=(
+            "The words this export carries pass every term in that file. Exporting without it would leave in the "
+            "terms you asked to have replaced."
+        ),
+        what_to_do_next=(
+            "Save the file as plain text (UTF-8) with one term per line, and make sure this macOS user account "
+            "can read it. Then run goodall export metadata again."
+        ),
     )
 
 
@@ -2102,6 +2156,8 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         terminal.show_paragraph(
             "None of the highlighted steps has a record goodall could read, so this export holds no record."
         )
+    if result.asked_for_highlighted_records:
+        show_term_list(terminal, result)
     rest = "Everything else in it is times, durations and words from goodall's fixed lists."
     if recorded == 0 and not holds_persons_words and records_carried == 0:
         rest = "It holds only times, durations and words from goodall's fixed lists."

@@ -156,7 +156,14 @@ the rest of the range as metadata. The code that finds a step's record is
    in it (a tool's input can be keyed by a file's name), passes redaction
    policy version 0 (`redaction-rules.md`), with the record repo's term
    list: for an eval's export, this eval's; for a preview, the one this
-   account's local settings name, when there is one. One redactor serves
+   account's local settings name, when there is one. A term list that is
+   there and cannot be read as text stops the export before anything is
+   written (`term_list_unreadable`, the failure `goodall export scout
+   --redact` gives), here and wherever the export carries words: with
+   `--incident` or `--notes-and-mistakes` too. With no term list, the
+   export runs, and Terminal says where one goes ("There is no term list
+   at <file>, so no names were replaced."), or that no record repo is set
+   up to hold one. One redactor serves
    the whole export, so a value is the same placeholder in the evidence
    header, the annotations and the records. Two keys of one dictionary
    that redact to the same text (`Zebra.txt` and `zebra.txt`, with "Zebra"

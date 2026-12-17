@@ -429,3 +429,65 @@ def test_two_keys_of_a_record_that_redact_to_the_same_text_both_keep_their_value
     assert isinstance(tool_input, dict)
     assert sorted(tool_input.values()) == ["first value", "second value"]
     assert "Zebra" not in json.dumps(tool_input) and "zebra" not in json.dumps(tool_input)
+
+
+# ---------------------------------------------------------------------------
+# The term list
+
+
+def test_a_term_list_that_cannot_be_read_stops_an_export_of_highlighted_records_and_says_what_to_do(
+    corpus_home: Path, tmp_path: Path
+) -> None:
+    (corpus_home / "records" / "redaction-terms.txt").write_bytes(b"Zebra Mills\n\xff\xfe not text\n")
+    path = f"-Users-adalovelace-repos-pilot/{CORPUS_SESSION}.jsonl"
+    incident = write_highlight_file(tmp_path, "claude_projects", path, 1, len(PLANTED_ITEMS))
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-15", "--until", "2026-11-17", "--incident", str(incident)]
+        + ["--highlighted-records", "--output", str(output), "--json"],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not output.exists()
+    failure = json.loads(run.standard_output)["failures"][0]
+    assert failure["kind"] == "term_list_unreadable"
+    assert "UTF-8" in failure["what_to_do_next"]
+
+
+def test_a_term_list_that_cannot_be_read_stops_an_eval_export_that_carries_the_persons_words(
+    eval_account: EvalAccount, tmp_path: Path
+) -> None:
+    eval_with_a_note_and_a_mistake(eval_account)
+    (eval_account.record_repo / "redaction-terms.txt").write_bytes(b"\xff\xfe not text\n")
+    incident = tmp_path / "incident.toml"
+    incident.write_text('schema_version = 4\nclaim = "The agent did something."\n', encoding="utf-8")
+
+    run = run_goodall(
+        ["export", "metadata", "--incident", str(incident), "--json"], fake_runner(), BLOCK_END + timedelta(minutes=1)
+    )
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not (eval_account.log_directory / "exports" / "metadata").exists()
+    assert json.loads(run.standard_output)["failures"][0]["kind"] == "term_list_unreadable"
+
+
+def test_an_export_of_highlighted_records_with_no_term_list_says_where_one_goes(
+    corpus_home: Path, tmp_path: Path
+) -> None:
+    term_list = corpus_home / "records" / "redaction-terms.txt"
+    term_list.unlink()
+    path = f"-Users-adalovelace-repos-pilot/{CORPUS_SESSION}.jsonl"
+    incident = write_highlight_file(tmp_path, "claude_projects", path, 1)
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-15", "--until", "2026-11-17", "--incident", str(incident)]
+        + ["--highlighted-records", "--output", str(output)],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    said = " ".join(run.standard_output.split())
+    assert f"There is no term list at {term_list}, so no names were replaced." in said
