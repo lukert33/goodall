@@ -1,6 +1,6 @@
 # Session words rules
 
-Rules version: **2** (`SESSION_WORDS_RULES_VERSION` in
+Rules version: **3** (`SESSION_WORDS_RULES_VERSION` in
 `src/goodall/attribution/session_words.py`). Change a rule and the version
 in the same edit.
 
@@ -55,6 +55,15 @@ those labels, not here.
 4. **A tool call** is an entry of kind `tool_call` whose actor is `ai`. It
    is named as the timeline names it, from goodall's list of tools;
    any other tool is `other_tool`, and an MCP tool `mcp_tool`.
+
+   **4a. A Codex thread that begins at a fork** (new in version 3): when
+   the timeline gives the thread an entry of kind
+   `forked_from_thread_not_in_timeline` (timeline Codex family rule 13),
+   the words' `begins_at_fork` is true, and false otherwise. The thread
+   was made with `codex fork`, and its turns begin at the fork: the part
+   before it, with the thread's first prompt, is in the thread it was
+   forked from. These rules read one thread only, so every such fork is
+   marked, even when the thread it was forked from is in the same folder.
 5. **Left out, and counted** in `left_out`: reasoning (`thinking`
    entries), records copied from another session (actor-label rules
    `entry_copied_from_another_session` and `codex_replayed_from_parent`,
