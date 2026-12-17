@@ -28,6 +28,7 @@ from typing import Any
 
 import pytest
 from telemetry_account_details import ACCOUNT_DETAILS, write_telemetry_with_account_details
+from work_block_machine_facts import MACHINE_FACT_VALUES, give_work_blocks_machine_facts
 
 from goodall.attribution.actor_labels import ACTOR_LABEL_RULES_VERSION
 from goodall.attribution.human_actions import RULES_VERSION as HUMAN_ACTION_RULES_VERSION
@@ -800,6 +801,32 @@ def test_telemetrys_account_details_appear_nowhere_in_the_export(pretend_eval: P
         assert value not in everything
         assert value not in run.standard_output + run.standard_error
     assert everything_in(telemetry_directory) == telemetry_before
+
+
+@needs_scout
+def test_a_work_blocks_machine_facts_appear_nowhere_in_the_export_redacted_or_not(pretend_eval: PretendEval) -> None:
+    # goodall-5rj.5: the owner decided on 2026-11-17 that a work block's
+    # hostname never leaves before release. The record repo keeps it; no
+    # export may carry it, nor the record's other machine facts.
+    assert give_work_blocks_machine_facts(pretend_eval.record_repo) == 2
+
+    plain = run_goodall(["export", "scout"])
+    redacted = run_goodall(["export", "scout", "--redact"])
+
+    assert plain.exit_code == exit_codes.SUCCESS, plain.standard_error
+    assert redacted.exit_code == exit_codes.SUCCESS, redacted.standard_error
+    everything = ""
+    for database in (pretend_eval.default_database, pretend_eval.log_directory / "exports" / "scout-redacted"):
+        transcripts = read_transcripts(database)
+        # Each work block was read: it is a transcript of its own.
+        assert work_block_transcript_id(pretend_eval.research_block) in transcripts
+        everything += everything_in(database)
+        for transcript in transcripts.values():
+            everything += transcript.model_dump_json()
+    for run in (plain, redacted):
+        everything += run.standard_output + run.standard_error
+    for value in MACHINE_FACT_VALUES:
+        assert value not in everything
 
 
 def everything_in(folder: Path) -> str:

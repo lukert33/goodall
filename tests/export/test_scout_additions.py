@@ -16,6 +16,7 @@ from goodall.export.scout_additions import (
     NOTE_PROSE_LEFT_OUT,
     AddedEvent,
     event_for_note,
+    event_for_work_block,
     gather_additions,
 )
 
@@ -312,6 +313,25 @@ def test_a_notes_event_keeps_its_moment_and_work_block_but_not_its_prose() -> No
     assert event.fields["data"]["work_block_id"] == work_block_id
     assert event.fields["data"]["id"] == note.id
     assert event.metadata["goodall_note_prose"] == NOTE_PROSE_LEFT_OUT
+
+
+def test_a_work_blocks_event_keeps_its_times_and_ids_but_not_its_machine_facts() -> None:
+    # goodall-5rj.5: the owner decided on 2026-11-17 that a work block's
+    # hostname never leaves before release; its other machine facts go with it.
+    started_at = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+    machine = records.MachineFacts("zq7-hostname", "zq7-macos", "zq7-goodall", "zq7-claude-code")
+    work_block = records.build_work_block_record(
+        "ada-lovelace", "research", started_at, machine, claude_session_ids=[SESSION]
+    )
+
+    event = event_for_work_block(work_block, "research")
+
+    assert "machine" not in event.fields["data"]
+    assert "zq7" not in repr(event)
+    assert event.timestamp == started_at
+    assert event.fields["data"]["id"] == work_block.id
+    assert event.fields["data"]["claude_session_ids"] == [SESSION]
+    assert event.fields["data"]["effective_workstream"] == "research"
 
 
 def write_lines(transcript: Path, lines: list[str]) -> None:
