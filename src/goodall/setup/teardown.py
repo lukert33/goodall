@@ -211,8 +211,8 @@ class Removal:
 
     `id` is stable, for agents: one of records.TEARDOWN_ITEMS for a file or
     folder goodall installed or added for the eval, "hooks_off_file" for
-    the switch a person or agent may have made, "update_check_agent" and
-    "update_check_answer" for what is about goodall rather than the eval,
+    the switch a person or agent may have made, "update_check_agent",
+    "update_check_answer" and "update_page" for what is about goodall rather than the eval,
     which the teardown record leaves out, or "recording" and "menu_bar_icon" for
     what is ended rather than removed. `what` names it for a person; `path` is where it is, or None
     for recording.
