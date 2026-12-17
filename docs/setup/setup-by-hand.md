@@ -75,7 +75,8 @@ Antigravity or Codex sign-ins.
       ```
 
       It ends any work block, quits the menu bar icon, unloads and removes
-      goodall's LaunchAgent for ActivityWatch, takes goodall's hooks
+      goodall's LaunchAgents for ActivityWatch and for the daily update
+      check, takes goodall's hooks
       out of Claude Code's and Antigravity's settings (every other hook
       stays), and removes goodall's local settings and env file. Until the
       hooks are gone, Claude Code refuses every prompt in that account. It
@@ -93,7 +94,9 @@ Antigravity or Codex sign-ins.
       the entry named `goodall`; then `rm -rf ~/.config/goodall`, and
       `launchctl bootout gui/$(id -u)/io.github.lukert33.goodall.activitywatch`
       followed by `rm -f ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`
-      if that file is there.
+      if that file is there, and the same two commands with
+      `io.github.lukert33.goodall.update-check` in place of
+      `io.github.lukert33.goodall.activitywatch`.
 
 - [ ] **In each macOS user account that ran ActivityWatch:** turn off its
       start-at-login option in its menu-bar menu, then quit it from there.
@@ -423,6 +426,22 @@ goodall onboard sets up", lists. Check it; change nothing.
       install's hand test).
 - [ ] `ls -ld` on the log directory shows `drwx------`: only this account
       can open it.
+- [ ] `plutil -p ~/Library/LaunchAgents/io.github.lukert33.goodall.update-check.plist`
+      shows a LaunchAgent that runs `/usr/local/goodall/bin/goodall update
+      --check` at 12:00 each day. It asks GitHub for goodall's newest
+      version number and sends nothing about you or your eval; launchd
+      loads it at the next sign-in, and runs a check missed while the Mac
+      slept when it wakes. `goodall doctor` shows when it last found an
+      answer, under **Updates**. To turn it off, add
+      `check_for_updates = false` to `~/.config/goodall/local-settings.toml`:
+      the LaunchAgent stays, and asks nothing. While goodall cannot read
+      or parse that file, the check asks nothing either, in case the file
+      turns it off, and `goodall doctor` says why. A goodall installed with
+      `uv tool install` alone, never set up with `goodall onboard`, has no
+      daily check; `goodall update --check` still works by hand. In an
+      eval account made by the administrator install, the check most
+      likely asks nothing yet
+      ([administrator-install.md](administrator-install.md), goodall-50mu).
 - [ ] Spotlight leaves the log directory alone. Its name ends in `.noindex`
       (ADR 0019), and `goodall doctor` asks Spotlight, with `mdfind`,
       whether it can find anything inside it. The `.noindex` name works on
@@ -879,7 +898,8 @@ What changes in mixed account mode:
   it nothing, even when `eval.toml` says `activitywatch = true`.
   `goodall activitywatch remove` stops the copying and keeps the copies
   made; `goodall delete` removes a work block's copy with the work block.
-- **Nothing starts at sign-in.**
+- **Nothing starts at sign-in.** The daily update check is the same as in
+  an eval account (Part 4), with the goodall this account's hooks run.
 - **`goodall doctor` warns, and does not fail,** when the account is an
   administrator account. An eval account is still the recommended setup.
 - Every work block record says which mode it was recorded in

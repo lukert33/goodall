@@ -37,7 +37,12 @@ What it writes, in this order (each is one `PlannedChange`):
    switch, and removing it is theirs to choose.
 9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
    (`~/.gemini/config/hooks.json`), beside every other entry there.
-10. For an eval that includes ActivityWatch, in dedicated account mode
+10. In every account mode, a LaunchAgent in this account that runs
+    `goodall update --check` once a day (goodall-oxkk.5,
+    goodall.setup.system_places), with the goodall the hooks run. The plan
+    shows its details only with `--plan`: the owner chose no announcement
+    of the daily check, beyond the line in the docs' privacy section.
+11. For an eval that includes ActivityWatch, in dedicated account mode
     only (in a mixed account the ActivityWatch is the person's own, and
     `goodall activitywatch add` includes it without changing it): a port
     of its own in ActivityWatch's two settings files; then a
@@ -90,6 +95,8 @@ Safe to run again, and what that means for each kind of file:
   sign-in, or when goodall next has to start ActivityWatch, so a changed
   one never stops the ActivityWatch that is recording. ActivityWatch's own
   start-at-login LaunchAgent is never touched; the plan warns about it.
+- The update check's LaunchAgent is goodall's own file too, written whole
+  when it differs, and loaded by launchd at the next sign-in.
 
 Every file goodall would write is first read back through that file's own
 reader (goodall.core.local_settings, goodall.core.eval_config), so onboarding can never
@@ -599,6 +606,7 @@ def plan_onboarding(answers: Answers, runner: Runner, now: datetime) -> Onboardi
         check_settings_against_eval(planning, local_settings, eval_config)
     plan_claude_code_hooks(planning)
     plan_antigravity_hooks(planning)
+    plan_update_check_agent(planning)
     if (
         local_settings is not None
         and eval_config is not None
@@ -1621,6 +1629,53 @@ def plan_activitywatch_launch_agent(planning: Planning) -> None:
     )
 
 
+def plan_update_check_agent(planning: Planning) -> None:
+    """Plan the LaunchAgent that runs `goodall update --check` once a day, in every account mode (goodall-oxkk.5).
+
+    It runs the same goodall the hooks run, found the same way. Writing the
+    file starts nothing: launchd loads it at the next sign-in. Loading it
+    now would take a step of its own, through launchctl, that can fail
+    while everything else worked, for a check that can wait a day; until
+    then, `goodall update --check` works by hand. `check_for_updates =
+    false` in local settings turns the check off without touching this file
+    (goodall.setup.update_check).
+    """
+    program = hooks_goodall_program(planning)
+    if program is None:
+        return
+    agent_file = system_places.update_check_agent_file()
+    wanted_text = system_places.update_check_agent_text(program)
+    try:
+        existing_text = read_text_if_present(agent_file)
+    except (OSError, UnicodeDecodeError):
+        existing_text = ""
+    what = "Update check LaunchAgent"
+    if existing_text == wanted_text:
+        planning.changes.append(
+            PlannedChange(id="update_check_agent", what=what, path=agent_file, action=ChangeAction.UNCHANGED)
+        )
+        return
+    steps: list[Step] = [
+        MakeFolder(agent_file.parent, ORDINARY_FOLDER),
+        WriteFile(agent_file, wanted_text, ORDINARY_FILE),
+    ]
+    turning_off = "check_for_updates = false in local settings turns the check off"
+    if existing_text is None:
+        action = ChangeAction.CREATE
+        details = [
+            f"a LaunchAgent that runs {program} update --check once a day, which asks GitHub for goodall's newest "
+            "version number and sends nothing about you or your eval",
+            "launchd loads it at your next sign-in",
+            turning_off,
+        ]
+    else:
+        action = ChangeAction.CHANGE
+        details = ["written again whole, as this goodall writes it", "launchd reads it again at your next sign-in"]
+    planning.changes.append(
+        PlannedChange(id="update_check_agent", what=what, path=agent_file, action=action, details=details, steps=steps)
+    )
+
+
 def activitywatch_settings_change(change_id: str, what: str, reading: PortSetting, port: int) -> PlannedChange:
     """The planned change for one of ActivityWatch's settings files, which sets no other port."""
     path = reading.path
@@ -1956,7 +2011,14 @@ def write_file_in_one_step(path: Path, text: str, mode: int) -> None:
 # The changes whose details only repeat what their name and path in the table say. A run that makes the changes
 # leaves them out; `--plan` shows them. The others (hooks, env file, local settings, ActivityWatch) say something a
 # person may not expect, such as that Claude Code refuses a prompt when no work block is running.
-DETAILS_FOR_PLAN_ONLY = ("record_repo", "eval_config", "construct", "record_repo_commit", "log_directory")
+DETAILS_FOR_PLAN_ONLY = (
+    "record_repo",
+    "eval_config",
+    "construct",
+    "record_repo_commit",
+    "log_directory",
+    "update_check_agent",
+)
 
 
 def show_plan(terminal: Terminal, plan: OnboardingPlan, *, plan_only: bool) -> None:

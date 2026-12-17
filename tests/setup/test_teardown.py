@@ -208,6 +208,8 @@ class Mac:
     icon_running: bool = False
     icon_started_at_sign_in: bool = False
     activitywatch_agent_loaded: bool = False
+    update_check_agent_loaded: bool = False
+    update_check_bootout_fails: bool = False
     activitywatch_bootout_fails: bool = False
     failing_path: Path | None = None
 
@@ -245,6 +247,15 @@ class Mac:
             if self.activitywatch_bootout_fails:
                 return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=5, standard_error="Boot-out failed: 5")
             self.activitywatch_agent_loaded = False
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        update_check_service = f"gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}"
+        if command.arguments[1:] == ["print", update_check_service]:
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0 if self.update_check_agent_loaded else 113)
+        if command.arguments[1:] == ["bootout", update_check_service]:
+            assert self.update_check_agent_loaded
+            if self.update_check_bootout_fails:
+                return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=5, standard_error="Boot-out failed: 5")
+            self.update_check_agent_loaded = False
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         service = f"gui/{os.getuid()}/{system_places.MENU_BAR_ICON_LABEL}"
         if command.arguments[1:] == ["print", service]:
@@ -784,6 +795,7 @@ def test_teardown_json_has_the_same_keys_for_a_plan_and_a_removal(tmp_path: Path
         assert change["done"] is True
         change_ids.append(change["id"])
     assert change_ids == [
+        "update_check_agent",
         "claude_code_hooks",
         "antigravity_hooks",
         "first_sign_in_marker",
@@ -879,3 +891,76 @@ def test_teardown_that_stops_names_the_step_with_its_product_names_capitalized(t
     errors = " ".join(run.errors.split())
     assert "Teardown stopped at ActivityWatch LaunchAgent" in errors
     assert "activitywatch launchagent" not in errors
+
+
+# ---------------------------------------------------------------------------
+# The daily update check's LaunchAgent (goodall-oxkk.5)
+
+
+def test_teardown_unloads_and_removes_the_update_check_launch_agent_and_its_last_answer(tmp_path: Path) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = system_places.update_check_agent_file()
+    assert agent_file.exists()
+    answer_file = config_folder() / "update-check.json"
+    answer_file.write_text('{"schema_version": 1}\n')
+    mac = Mac(update_check_agent_loaded=True)
+
+    run = run_goodall(["teardown", "--remove-setup"], mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert [LAUNCHCTL, "bootout", f"gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}"] in run.ran(LAUNCHCTL)
+    assert not mac.update_check_agent_loaded
+    assert not agent_file.exists()
+    assert not answer_file.exists()
+    # Nothing else was in goodall's settings folder, so it goes too.
+    assert not config_folder().exists()
+
+
+def test_teardown_removes_an_update_check_launch_agent_launchd_has_not_loaded_without_unloading_it(
+    tmp_path: Path,
+) -> None:
+    onboard_this_account(tmp_path)
+
+    run = run_goodall(["teardown", "--remove-setup"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert [LAUNCHCTL, "bootout", f"gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}"] not in run.ran(LAUNCHCTL)
+    assert not system_places.update_check_agent_file().exists()
+
+
+def test_the_plan_names_the_update_check_launch_agent_and_removes_nothing(tmp_path: Path) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = system_places.update_check_agent_file()
+    mac = Mac(update_check_agent_loaded=True)
+
+    run = run_goodall(["teardown"], mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert "Update check LaunchAgent" in run.screen
+    assert str(agent_file) in run.screen
+    assert f"launchctl bootout gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}" in run.screen
+    assert agent_file.exists()
+    assert mac.update_check_agent_loaded
+
+
+def test_teardown_that_cannot_unload_the_update_check_launch_agent_keeps_it_and_says_to_run_it_again(
+    tmp_path: Path,
+) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = system_places.update_check_agent_file()
+    mac = Mac(update_check_agent_loaded=True, update_check_bootout_fails=True)
+
+    run = run_goodall(["teardown", "--remove-setup"], mac)
+
+    assert run.exit_code == exit_codes.ERROR
+    # The file stays, so the next run finds the LaunchAgent and unloads it again.
+    assert agent_file.exists()
+    assert mac.update_check_agent_loaded
+    assert "update check launchagent" in run.errors.lower()
+    assert "again" in run.errors
+
+    mac.update_check_bootout_fails = False
+    again = run_goodall(["teardown", "--remove-setup"], mac)
+    assert again.exit_code == exit_codes.SUCCESS, again.screen
+    assert not agent_file.exists()
+    assert not mac.update_check_agent_loaded
