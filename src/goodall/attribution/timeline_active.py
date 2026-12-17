@@ -75,7 +75,9 @@ Decisions a reader would otherwise reverse-engineer:
   capture's, when the work block ends. Capture's own notes of records not
   borne out are copied too. One a person went on to work in during the
   work block is still passed over: once the work block ends it is copied
-  apart from `transcripts/`, which the timeline does not read.
+  apart from `transcripts/`, which the timeline does not read. So is a
+  fork of one (agent_session_copies.is_fork_of_goodall_started_session),
+  which opens with what goodall gave the model.
 - While the work block runs, a `goodall_started_session` entry's work
   block is none, even when its record names the running one: the timeline
   points only at ended work blocks.
@@ -259,6 +261,11 @@ def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: d
                     continue
                 if how_to_copy is agent_session_copies.GoodallStartedCopy.AS_THE_PERSONS_AND_NOTED:
                     goodall_started_sessions.note_not_matching(scratch_folder, agent_session.id, now)
+                elif agent_session_copies.is_fork_of_goodall_started_session(
+                    app_family, agent_session, goodall_started
+                ):
+                    # Kept apart from transcripts/ once the work block ends, so not shown as the person's here.
+                    continue
                 copying = app_family.copy_agent_session(agent_session, scratch_folder, now)
             except OSError as error:
                 problems.append(f"{described}: {describe_error(error)}.")
