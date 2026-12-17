@@ -783,7 +783,51 @@ def test_the_incident_folder_is_named_from_a_few_safe_characters_of_the_persons_
     assert history_share.incident_folder_name(statement, since, until) == name
 
 
-def test_the_middle_format_is_said_to_be_not_built_and_writes_no_export(
+def highlighted_first_step_answers(history: SyntheticHistory, sharing_level: str) -> tuple[str, str]:
+    """An answers file that highlights the main checkout's first step of the first day; and the export's name."""
+    repository = str(history.sessions["main_checkout"].cwd)
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+    first_day = page_history["days"][0]["day"]
+    marked = None
+    for step in page_history["days"][0]["steps"]:
+        if step["folder"] == repository:
+            marked = step
+            break
+    assert marked is not None
+    address = marked["address"]
+    highlight = (
+        "\n[[highlight]]\n"
+        f'first = {{ kept_in = "{address["kept_in"]}", path = "{address["path"]}", '
+        f"position = {address['position']} }}\n"
+    )
+    text = history_answers_text(folders=[repository], sharing_level=sharing_level)
+    text = text.replace("since = 2026-11-28", f"since = {first_day}")
+    text = text.replace("sharing_level", f"until = {first_day}\nsharing_level", 1) + highlight
+    return text, f"the-agent-deleted-the-staging-database_{first_day}"
+
+
+def test_the_middle_format_carries_the_highlighted_steps_records_and_the_done_page_says_so(
+    history: SyntheticHistory,
+) -> None:
+    text, name = highlighted_first_step_answers(history, "redacted_highlights")
+    browser = BrowserThatSaves(lambda code: text.replace(CODE, code), history.home / "Downloads")
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    exported = json.loads((history.home / "goodall-exports" / name / "timeline.json").read_text())
+    carried = []
+    for entry in exported["entries"]:
+        if entry.get("record") is not None:
+            carried.append(entry)
+    assert carried, "the export was not asked for the highlighted steps' records"
+    assert len(carried) < len(exported["entries"])
+    done_page = " ".join(browser.opened_pages[-1].split())
+    assert "No prompt, reply, command, file name or path is in it." not in done_page
+    assert "redacted record" in done_page
+
+
+def test_the_middle_format_with_no_highlight_writes_no_export_and_says_what_to_do(
     history: SyntheticHistory, no_real_waiting: list[float]
 ) -> None:
     repository = str(history.sessions["main_checkout"].cwd)
@@ -796,13 +840,34 @@ def test_the_middle_format_is_said_to_be_not_built_and_writes_no_export(
 
     assert exit_code == exit_codes.ERROR
     said = " ".join(errors.split())
-    assert "cannot yet make redacted records of the highlighted steps" in said
+    assert "highlight" in said.lower()
+    assert "cannot yet make" not in said
+    assert "--highlighted-records" not in said
+    assert "setup page" in said
+    exports = history.home / "goodall-exports"
+    assert [path.suffix for path in exports.iterdir()] == [".toml"]
+
+
+def test_the_whole_redacted_record_is_said_to_be_not_built_and_writes_no_export(
+    history: SyntheticHistory, no_real_waiting: list[float]
+) -> None:
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository], sharing_level="redacted"),
+        history.home / "Downloads",
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.ERROR
+    said = " ".join(errors.split())
+    assert "cannot yet make a redacted record export" in said
     assert "Choose a format that can be chosen" in said
     exports = history.home / "goodall-exports"
     assert [path.suffix for path in exports.iterdir()] == [".toml"]
 
 
-def test_the_page_shows_the_middle_format_as_a_choice_that_cannot_be_made_yet() -> None:
+def test_the_page_shows_the_middle_format_and_a_format_not_built_cannot_be_chosen() -> None:
     folder = Path(setup_page.__file__).parent
     formats = (folder / "setup_page_history.js").read_text(encoding="utf-8")
     drawing = (folder / "setup_page_wizard.js").read_text(encoding="utf-8")
@@ -915,6 +980,26 @@ def test_the_done_page_says_how_many_steps_are_highlighted_only_when_the_export_
     assert history_summary_page.counts_sentence(marked).startswith("132 steps from ")
     assert history_summary_page.counts_sentence(marked).endswith(" 10 of those steps are highlighted.")
     assert "highlighted" not in history_summary_page.counts_sentence(plain)
+
+
+def test_the_done_page_says_the_highlighted_steps_records_are_in_the_export_and_stops_promising_none(
+    tmp_path: Path,
+) -> None:
+    """With the highlighted steps' records, the page can no longer say no prompt or reply is in it (goodall-3upe)."""
+    entries = [{"record": {"type": "text", "text": "[PATH_1]"}}, {"record": None}, {"record": None}, {}]
+    (tmp_path / "timeline.json").write_text(json.dumps({"highlighted_entries": 3, "entries": entries}))
+    carried = history_summary_page.summary_of(tmp_path)
+    plain = history_summary_page.ExportSummary(entries=4)
+
+    assert carried.records == 1
+    assert history_summary_page.counts_sentence(carried).endswith(
+        " It also holds the redacted record of 1 highlighted step."
+    )
+    assert "No prompt" not in history_summary_page.not_in_it_sentence(carried)
+    assert "timeline.json" in history_summary_page.not_in_it_sentence(carried)
+    assert plain.records == 0
+    assert "redacted record" not in history_summary_page.counts_sentence(plain)
+    assert history_summary_page.not_in_it_sentence(plain) == "No prompt, reply, command, file name or path is in it."
 
 
 # The export tiers (goodall-kmq9): the lowest opens with what the person entered on these pages, and the
