@@ -48,10 +48,15 @@ Decisions a reader would otherwise reverse-engineer:
 - A day is a day in this Mac's local time, for --since, --until and the
   days with activity alike. A range's last day is included whole.
 - A session whose transcript is gone is one the desktop app's file names
-  and whose id is nowhere in the projects folder. It is in range when the
-  time between its `createdAt` and its `lastActivityAt` touches the range.
-  It is counted beside its repository's sessions, never among them, since
-  nothing of it is left to read.
+  and that has no transcript anywhere in the projects folder: its id is not
+  there, or only as a folder with no transcript in it, own or subagent's
+  (Claude Code can leave one holding only `tool-results/`, goodall-98y5).
+  It is in range when the time between its `createdAt` and its
+  `lastActivityAt` touches the range. It is counted beside its
+  repository's sessions, never among them, since nothing of it is left to
+  read. When the projects folder or one of its project folders cannot be
+  listed, no session is called gone, since any could be in that folder;
+  the folder is one of the `problems`.
 - A folder given with --repo or --exclude stands for a repository when it
   is that repository's main checkout: then every session of the
   repository matches, from whichever worktree it worked. Every folder,
@@ -485,8 +490,11 @@ def find_history(
     cannot read.
     """
     inventory = Inventory()
-    sessions, every_session_id = sessions_in_range(projects_folder, selection, inventory.problems)
-    gone_sessions = gone_sessions_in_range(desktop_sessions, every_session_id, selection)
+    sessions, every_session_id, every_folder_read = sessions_in_range(projects_folder, selection, inventory.problems)
+    gone_sessions: list[GoneSession] = []
+    # A session in a folder that could not be listed would look gone.
+    if every_folder_read:
+        gone_sessions = gone_sessions_in_range(desktop_sessions, every_session_id, selection)
     threads, inventory.codex_unreadable_thread_count = threads_in_range(selection, inventory.problems)
     # Antigravity keeps no folder for a conversation, so no folder chooses one.
     inventory.antigravity.conversations = conversations_in_range(selection, inventory.problems)
@@ -617,31 +625,44 @@ def folder_stands_for(given_folder: Path, cwd: Path | None, repository: Path | N
 
 def sessions_in_range(
     projects_folder: Path, selection: Selection, problems: list[str]
-) -> tuple[list[FoundSession], set[str]]:
-    """Every session in the projects folder with a record inside the range, and the id of every session there at all.
+) -> tuple[list[FoundSession], set[str], bool]:
+    """Every session in the projects folder with a record inside the range, the id of every session with a transcript,
+    and whether every folder could be listed.
 
     A session kept in more than one project folder is one FoundSession,
     joined from its copies in range (merged_session). The ids are of every
-    session, in range or not, so a session the desktop app names can be
-    told from one whose transcript is gone.
+    session with a transcript left, in range or not, so a session the
+    desktop app names can be told from one whose transcript is gone. A
+    session folder with no transcript in it, own or subagent's, is not one
+    of them: Claude Code can leave one holding only `tool-results/`
+    (goodall-98y5). One whose subagents folder could not be read is, since
+    goodall cannot tell. The last value is False when the projects folder
+    or one of its project folders could not be listed: then any session
+    could look gone, so the caller calls none gone.
     """
     copies_by_id: dict[str, list[FoundSession]] = {}
     every_session_id: set[str] = set()
-    for project_folder in folders_in(projects_folder, problems):
+    problem_count_before = len(problems)
+    project_folders = folders_in(projects_folder, problems)
+    every_folder_read = len(problems) == problem_count_before
+    for project_folder in project_folders:
         try:
             session_ids = list_claude_sessions(project_folder)
         except OSError as error:
             problems.append(f"Could not look inside {project_folder} ({type(error).__name__}).")
+            every_folder_read = False
             continue
         for session_id in session_ids:
-            every_session_id.add(session_id)
-            copy = read_session(project_folder, session_id, selection, problems)
+            record_files, could_not_tell = transcripts_of(project_folder, session_id, problems)
+            if record_files or could_not_tell:
+                every_session_id.add(session_id)
+            copy = read_session(project_folder, session_id, record_files, selection, problems)
             if copy is not None:
                 copies_by_id.setdefault(session_id, []).append(copy)
     sessions: list[FoundSession] = []
     for copies in copies_by_id.values():
         sessions.append(merged_session(copies))
-    return sessions, every_session_id
+    return sessions, every_session_id, every_folder_read
 
 
 def merged_session(copies: list[FoundSession]) -> FoundSession:
@@ -693,16 +714,35 @@ def folders_in(folder: Path, problems: list[str]) -> list[Path]:
     return sorted(found)
 
 
-def read_session(
-    project_folder: Path, session_id: str, selection: Selection, problems: list[str]
-) -> FoundSession | None:
-    """What the inventory keeps of one session; None when it has no record inside the range."""
-    record_files = [project_folder / f"{session_id}.jsonl"]
-    subagent_files, _ = list_files_at(project_folder, Path(session_id) / "subagents")
+def transcripts_of(project_folder: Path, session_id: str, problems: list[str]) -> tuple[list[Path], bool]:
+    """The session's own transcript and its subagents' that are there, own first, and whether anything was passed over.
+
+    What `list_files_at` passed over in the subagents folder (a folder it
+    could not read, a symbolic link) is one of the problems, so a
+    subagent's transcript is never left out without a word.
+    """
+    record_files: list[Path] = []
+    own_transcript = project_folder / f"{session_id}.jsonl"
+    if os.path.lexists(own_transcript):
+        record_files.append(own_transcript)
+    subagent_files, passed_over = list_files_at(project_folder, Path(session_id) / "subagents")
     for subagent_file in subagent_files:
         if subagent_file.suffix == ".jsonl":
             record_files.append(project_folder / subagent_file)
+    for note in passed_over:
+        # A note is "<path inside the project folder>: <why>".
+        relative_path, _, reason = note.partition(": ")
+        problems.append(f"Could not read {project_folder / relative_path} ({reason}).")
+    return record_files, bool(passed_over)
 
+
+def read_session(
+    project_folder: Path, session_id: str, record_files: list[Path], selection: Selection, problems: list[str]
+) -> FoundSession | None:
+    """What the inventory keeps of one session, from its transcripts (transcripts_of).
+
+    None when no transcript has a record inside the range.
+    """
     times = RecordTimes()
     for record_file in record_files:
         try:
@@ -717,7 +757,8 @@ def read_session(
 
     session = FoundSession(
         id=session_id,
-        transcript=record_files[0],
+        # The session's own transcript, named even when only its subagents' are left.
+        transcript=project_folder / f"{session_id}.jsonl",
         first_record_at=times.first_record_at,
         last_record_at=times.last_record_at,
         active_days=times.active_days,

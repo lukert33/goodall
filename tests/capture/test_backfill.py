@@ -35,6 +35,7 @@ from antigravity_history import (
 )
 from claude_code_history import (
     SyntheticHistory,
+    encoded_project_folder_name,
     make_repository,
     resume_as_a_person,
     set_modification_time,
@@ -228,6 +229,63 @@ def test_a_desktop_session_whose_transcript_is_still_there_is_not_called_gone(hi
     document = backfill_json([])
 
     assert repositories_by_path(document)[str(example_app(history))]["transcript_gone_session_count"] == 0
+
+
+def point_desktop_session_at(history: SyntheticHistory, session_id: str) -> None:
+    """Make the desktop app's one session file name `session_id` in place of the session whose transcript is gone."""
+    desktop_session_file = history.sessions["transcript_missing"].desktop_session_file
+    assert desktop_session_file is not None
+    metadata = json.loads(desktop_session_file.read_text(encoding="utf-8"))
+    metadata["cliSessionId"] = session_id
+    desktop_session_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+
+def test_a_session_whose_project_folder_cannot_be_read_is_not_called_gone(history: SyntheticHistory) -> None:
+    transcript = history.sessions["first_worktree"].transcript
+    assert transcript is not None
+    point_desktop_session_at(history, history.sessions["first_worktree"].id)
+    project_folder = transcript.parent
+    project_folder.chmod(0o000)
+    try:
+        document = backfill_json([])
+    finally:
+        project_folder.chmod(0o700)
+
+    for repository in document["repositories"]:
+        assert repository["transcript_gone_session_count"] == 0
+    assert any(str(project_folder) in problem for problem in document["problems"])
+
+
+def test_a_session_folder_left_with_no_transcript_is_called_gone_when_the_desktop_app_names_it(
+    history: SyntheticHistory,
+) -> None:
+    # Seen on a real Mac (goodall-98y5): a session's folder holding only
+    # tool-results/, with no <id>.jsonl beside it or anywhere else.
+    missing_id = history.sessions["transcript_missing"].id
+    project_folder = history.projects_folder / encoded_project_folder_name(example_app(history))
+    (project_folder / missing_id / "tool-results").mkdir(parents=True)
+
+    document = backfill_json([])
+
+    assert repositories_by_path(document)[str(example_app(history))]["transcript_gone_session_count"] == 1
+
+
+def test_a_subagents_folder_that_cannot_be_read_is_a_warning_naming_it(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    subagents_folder = transcript.parent / history.sessions["second_repository"].id / "subagents"
+    subagents_folder.mkdir(parents=True)
+    subagents_folder.chmod(0o000)
+    try:
+        exit_code, _, standard_error = run_goodall(["backfill", "--dry-run"])
+        document = backfill_json([])
+    finally:
+        subagents_folder.chmod(0o700)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "WARN" in standard_error
+    assert len(document["problems"]) == 1
+    assert str(subagents_folder) in document["problems"][0]
 
 
 # ---------------------------------------------------------------------------
