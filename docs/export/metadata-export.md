@@ -191,8 +191,17 @@ the rest of the range as metadata. The code that finds a step's record is
    (`metadata_export_highlighted_lines_changed`), never named.
 7. **Where it goes.** In `timeline.json`, each highlighted entry gets
    `record` after its other keys: the redacted part, a text, a list or a
-   dictionary as the record holds it, or `null` when it has none. No other
-   entry has the key. `--json` gives `counts.highlighted_records`, how many
+   dictionary as the record holds it, or `null` when the export does not
+   carry its words (rules 1, 6 and the line check above). No other entry
+   has the key. The README says what `null` means, in a paragraph of its
+   own: "A highlighted step has `record` set to null when this export
+   does not carry its words: a step of another session that a highlight's
+   stretch of time covers, which stays metadata only; a compaction, whose
+   words retell other steps; a copy of another session's step; a step
+   from ActivityWatch, or one of your notes or marked mistakes, whose
+   words never leave this way; and a step whose raw record could not be
+   read, or has changed since goodall's timeline read it. No step outside
+   the highlights has a `record`." `--json` gives `counts.highlighted_records`, how many
    highlighted entries carry a record (0 when none were asked for). The
    evidence header names the tier by what it holds (`evidence-header.md`,
    rule 12): an export asked for the records with none to carry is the

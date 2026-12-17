@@ -1621,9 +1621,13 @@ def readme_text(
             "prompt, a reply, the agent's reasoning, a tool call with its input, or a tool's result), after "
             "redaction. Of the record, only those words are carried, with what says which they are (its type, a "
             "message's role, whether a result was an error): its own ids, the tool's own name, its times to the "
-            "second and everything else in it are not. "
-            "A highlighted step whose record could not be read, or whose kind of record has none (ActivityWatch's "
-            "and goodall's own records), has `record` set to null. No other step has a `record`.\n"
+            "second and everything else in it are not.\n\n"
+            "A highlighted step has `record` set to null when this export does not carry its words: a step of "
+            "another session that a highlight's stretch of time covers, which stays metadata only; a compaction, "
+            "whose words retell other steps; a copy of another session's step; a step from ActivityWatch, or one of "
+            "your notes or marked mistakes, whose words never leave this way; and a step whose raw record could not "
+            "be read, or has changed since goodall's timeline read it. No step outside the highlights has a "
+            "`record`.\n"
         )
     # The list under "What is not in it" is about the sessions and the
     # records. Words the person wrote themselves may name anything, and
