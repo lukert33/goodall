@@ -129,8 +129,10 @@ ACTIVITYWATCH_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / f"{ACTIVITYWATCH_LABEL}.pl
 # The LaunchAgent that runs `goodall update --check` once a day, in the
 # account's own LaunchAgents folder (see the module docstring), its label,
 # and the time of day it runs. launchd runs a run missed while the Mac was
-# asleep when it wakes (launchd.plist(5), StartCalendarInterval); a run
-# missed while it was off is skipped, and the next day's run catches up.
+# asleep when it wakes (launchd.plist(5), StartCalendarInterval). It runs a
+# LaunchAgent only while its account is signed in, so a noon missed while
+# the Mac was off or the account signed out is skipped, and the next check
+# is at the next noon the account is signed in.
 UPDATE_CHECK_LABEL = "io.github.lukert33.goodall.update-check"
 UPDATE_CHECK_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / f"{UPDATE_CHECK_LABEL}.plist"
 UPDATE_CHECK_HOUR = 12

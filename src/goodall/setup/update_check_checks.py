@@ -4,20 +4,25 @@
 account, before the first sign-in setup shared by the whole Mac
 (goodall.setup.doctor). One check: "Goodall looks for a newer version once a
 day". It is on when local settings do not turn it off (`check_for_updates`,
-goodall.core.local_settings) and the LaunchAgent onboarding writes is in place
-(goodall.setup.system_places); it last ran when `update-check.json` says it
-last found an answer (goodall.setup.update_check).
+goodall.core.local_settings) and the LaunchAgent onboarding writes is in
+place (goodall.setup.system_places); it last ran when `update-check.json`
+says it last found an answer (goodall.setup.update_check). When goodall
+cannot read whether local settings turn it off, it is off, and the warning
+says why.
 
 Every problem is a warning, never a failure: without the daily check goodall
 records exactly as before, and only stops saying when a newer version is out.
 
 Decisions a reader would otherwise reverse-engineer:
 
-- **Three days.** The LaunchAgent asks once a day, and launchd runs a run
-  missed while the Mac slept when it wakes, so an answer older than
-  `LONGEST_QUIET_DAYS` means something stops it: the Mac was offline, or this
-  goodall is not a clone of goodall's own repository, in which case it asks
-  nothing (goodall.setup.update_check). `goodall update --check` says which.
+- **Three days.** The LaunchAgent asks once a day while the account is
+  signed in, and launchd runs a run missed while the Mac slept when it
+  wakes, so an answer older than `LONGEST_QUIET_DAYS` means something stops
+  it: the account was signed out, the Mac was offline, the LaunchAgent does
+  not run, or this goodall is not a clone of goodall's own repository, in
+  which case it asks nothing (goodall.setup.update_check). `goodall update
+  --check` says which, except for the LaunchAgent, which the next step
+  says how to test.
 - **No answer yet.** Onboarding writes the LaunchAgent and launchd loads it at
   the next sign-in, so for a while there is no answer, which is fine. Once the
   LaunchAgent is older than the same three days and there is still no answer,
@@ -56,9 +61,11 @@ def check_daily_update_check(context: CheckContext) -> CheckOutcome:
     """The check is turned on, its LaunchAgent is in place, and it found an answer in the last three days."""
     if context.now is None:
         raise RuntimeError("Doctor must give the checks the time now, so they can tell how long ago the check ran.")
-    turned_on = read_check_for_updates()
-    if turned_on is not True:
-        return warned([turned_off_warning(setting_unreadable=turned_on is None)])
+    setting = read_check_for_updates()
+    if setting.problem is not None:
+        return warned([settings_unreadable_warning(setting.problem)])
+    if not setting.turned_on:
+        return warned([turned_off_warning()])
     agent_file = system_places.update_check_agent_file()
     try:
         agent_written_at = datetime.fromtimestamp(os.stat(agent_file).st_mtime, tz=context.now.tzinfo)
@@ -102,27 +109,31 @@ def how_long_ago(duration: timedelta) -> str:
     return counted(duration.days, "day") + " ago"
 
 
-def turned_off_warning(setting_unreadable: bool) -> Failure:
-    if setting_unreadable:
-        what_happened = (
-            "Goodall does not look for a newer version, because check_for_updates in your local settings is not "
-            "true or false."
-        )
-        what_to_do_next = (
-            "Change that line in your local settings to check_for_updates = true, or to check_for_updates = false "
-            "to keep the check off."
-        )
-    else:
-        what_happened = "Goodall does not look for a newer version: your local settings say check_for_updates = false."
-        what_to_do_next = (
-            "Nothing, if you turned it off on purpose. To turn it on, change that line in your local settings to "
-            "check_for_updates = true."
-        )
+def turned_off_warning() -> Failure:
     return Failure(
         kind="update_check_turned_off",
-        what_happened=what_happened,
+        what_happened="Goodall does not look for a newer version: your local settings say check_for_updates = false.",
         why="Goodall will not tell you when a newer version is out.",
-        what_to_do_next=what_to_do_next,
+        what_to_do_next=(
+            "Nothing, if you turned it off on purpose. To turn it on, change that line in your local settings to "
+            "check_for_updates = true."
+        ),
+    )
+
+
+def settings_unreadable_warning(problem: str) -> Failure:
+    """The same words `goodall update --check` shows, said in the present tense: it asks nothing every day."""
+    return Failure(
+        kind="update_check_settings_unreadable",
+        what_happened=f"Goodall does not look for a newer version. {problem}",
+        why=(
+            "Your local settings may turn the check off, so goodall asks nothing until it can read them, and will "
+            "not tell you when a newer version is out."
+        ),
+        what_to_do_next=(
+            "Fix your local settings: the Settings checks above say what is wrong in them. The line that turns the "
+            "check off is check_for_updates = false, and check_for_updates = true turns it on."
+        ),
     )
 
 
@@ -160,9 +171,18 @@ def never_looked_warning(since_written: timedelta) -> Failure:
 
 
 QUIET_REASON = (
-    "It finds out only when this Mac is online, and only for a goodall installed from goodall's own repository."
+    "It finds out only while you are signed in to this account and this Mac is online, and only for a goodall "
+    "installed from goodall's own repository."
 )
-QUIET_NEXT_STEP = "Run goodall update --check, which says what stops it."
+# Trap: running `goodall update --check` by hand writes a fresh answer, so this
+# warning goes away even when the daily LaunchAgent never runs. The second
+# sentence says how to tell the two apart.
+QUIET_NEXT_STEP = (
+    "Run goodall update --check, which says what stops it. Its answer makes this warning go away even if the daily "
+    "check does not run, so to tell whether it runs, sign out and back in, stay signed in past noon, and run goodall "
+    "doctor the next day. If this warning is back, macOS does not run the daily check: launchctl print "
+    f"gui/$(id -u)/{system_places.UPDATE_CHECK_LABEL} says whether it has loaded it."
+)
 
 
 UPDATE_CHECK_CHECKS: list[Check] = [

@@ -71,6 +71,23 @@ def test_a_check_turned_off_in_local_settings_warns_and_says_how_to_turn_it_on(a
     assert "check_for_updates = true" in check["next_step"]
 
 
+@pytest.mark.parametrize(
+    "line", ["check_for_updates = off", 'check_for_updates = "no"'], ids=["not TOML", "not true or false"]
+)
+def test_settings_that_cannot_say_whether_the_check_is_on_warn_that_it_asks_nothing(
+    account: EvalAccount, line: str
+) -> None:
+    account.settings_file.write_text(account.settings_text() + line + "\n")
+
+    _, check = update_check()
+
+    assert check["status"] == "warn"
+    [failure] = check["failures"]
+    assert failure["kind"] == "update_check_settings_unreadable"
+    assert "did not look" in failure["what_happened"] or "does not look" in failure["what_happened"]
+    assert "check_for_updates = false" in check["next_step"]
+
+
 def test_a_missing_launch_agent_warns_and_says_how_to_get_one(account: EvalAccount) -> None:
     system_places.update_check_agent_file().unlink()
 
@@ -93,6 +110,16 @@ def test_a_check_that_has_not_looked_for_four_days_warns(account: EvalAccount) -
     assert [failure["kind"] for failure in check["failures"]] == ["update_check_not_run_lately"]
     assert "4 days ago" in check["detail"]
     assert "goodall update --check" in check["next_step"]
+
+
+def test_an_old_answer_says_how_to_tell_whether_the_daily_run_works(account: EvalAccount) -> None:
+    write_last_answer(account, datetime.now(UTC) - timedelta(days=4, minutes=1))
+
+    _, check = update_check()
+
+    next_step = " ".join(check["next_step"].split())
+    assert "sign out" in next_step
+    assert "goodall doctor" in next_step
 
 
 def test_a_launch_agent_written_today_that_has_not_looked_yet_passes(account: EvalAccount) -> None:
