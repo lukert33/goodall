@@ -266,6 +266,12 @@ NAMED_SECRET_PATTERN = re.compile(
 # tool's arguments). The same names as the rule above.
 SECRET_KEY_PATTERN = re.compile(r"[A-Za-z0-9_.\-]*(?:" + SECRET_NAME_WORDS + r")[A-Za-z0-9_\-]*", re.IGNORECASE)
 
+# A dictionary that gives a name and its value as two entries, as lists of
+# environment variables and tags often do: `{"name": "DB_PASSWORD",
+# "value": "..."}`. When the name is like a secret, so is the value.
+NAME_KEYS = ("name", "Name", "key", "Key")
+VALUE_KEYS = ("value", "Value")
+
 # The shortest value the rule above replaces. Shorter values are nearly
 # always settings (`token: true`, `max_tokens = 4096`), and a password that
 # short is rare.
@@ -431,6 +437,7 @@ class Redactor:
         key: str | None = None,
         fixed_words: dict[str, set[str]] | None = None,
         timestamp_keys: set[str] | None = None,
+        secret_name: str | None = None,
     ) -> Any:
         """A copy of `value` with every text inside it redacted.
 
@@ -440,7 +447,13 @@ class Redactor:
         under the list's key. Dictionary keys themselves are not redacted,
         but they are read: a text or whole number under a key named like a
         secret is replaced whole, because no text holds both the name and
-        the value. A whole number is also replaced when it is a card number
+        the value. The same goes one step further away from the name:
+        everything inside a dictionary or list under such a key
+        (`{"password": {"value": "..."}}`), and the `value` beside a `name`
+        or `key` that is named like a secret (`{"name": "DB_PASSWORD",
+        "value": "..."}`, as environment variables and tags are often
+        listed). `secret_name` is that name, handed down to what sits
+        inside. A whole number is also replaced when it is a card number
         (`redact_whole_number`); other numbers are kept.
 
         `fixed_words` maps a key to the words the transcript's format allows
@@ -455,35 +468,43 @@ class Redactor:
             fixed_words = {}
         if timestamp_keys is None:
             timestamp_keys = set()
+        if secret_name is None and key is not None and SECRET_KEY_PATTERN.fullmatch(key) is not None:
+            secret_name = key
         if isinstance(value, str):
             if key is not None and value in fixed_words.get(key, set()):
                 return value
             if key in timestamp_keys and is_a_timestamp(value):
                 return value
-            if key is not None and is_a_named_secret(key, value):
+            if secret_name is not None and is_a_named_secret(secret_name, value):
                 return self.secret(value, NAMED_LIKE_A_SECRET).text
             return self.redact_text(value, guess_random_looking=not is_id_key(key))
         if isinstance(value, int) and not isinstance(value, bool):
-            return self.redact_whole_number(value, key)
+            return self.redact_whole_number(value, secret_name)
         if isinstance(value, dict):
+            name_beside_the_value = secret_name_beside_a_value(value)
             redacted_dictionary = {}
             for item_key, item in value.items():
                 item_key_text = item_key if isinstance(item_key, str) else None
-                redacted_dictionary[item_key] = self.redact_value(item, item_key_text, fixed_words, timestamp_keys)
+                item_secret_name = secret_name
+                if item_secret_name is None and item_key in VALUE_KEYS:
+                    item_secret_name = name_beside_the_value
+                redacted_dictionary[item_key] = self.redact_value(
+                    item, item_key_text, fixed_words, timestamp_keys, item_secret_name
+                )
             return redacted_dictionary
         if isinstance(value, list):
             redacted_list = []
             for item in value:
-                redacted_list.append(self.redact_value(item, key, fixed_words, timestamp_keys))
+                redacted_list.append(self.redact_value(item, key, fixed_words, timestamp_keys, secret_name))
             return redacted_list
         if isinstance(value, tuple):
             redacted_items = []
             for item in value:
-                redacted_items.append(self.redact_value(item, key, fixed_words, timestamp_keys))
+                redacted_items.append(self.redact_value(item, key, fixed_words, timestamp_keys, secret_name))
             return tuple(redacted_items)
         return value
 
-    def redact_whole_number(self, number: int, key: str | None) -> int | str:
+    def redact_whole_number(self, number: int, secret_name: str | None) -> int | str:
         """`number` as it is, or a placeholder text in its place when it is a secret or a card number.
 
         A number in a text is read by the rules for text; one stored as a
@@ -491,10 +512,11 @@ class Redactor:
         can a numeric password under a key named like a secret. The
         placeholder is a text, so the value changes type: a field that must
         hold a number and holds one of these is broken by redaction, which
-        is the safer way to be wrong.
+        is the safer way to be wrong. `secret_name` is the name like a
+        secret the number sits under, if any (see `redact_value`).
         """
         digits = str(number)
-        if key is not None and is_a_named_secret(key, digits):
+        if secret_name is not None and is_a_named_secret(secret_name, digits):
             return self.secret(digits, NAMED_LIKE_A_SECRET).text
         if number < 0 or not SHORTEST_CARD_NUMBER <= len(digits) <= LONGEST_CARD_NUMBER:
             return number
@@ -766,6 +788,15 @@ def is_id_key(key: str | None) -> bool:
     if key is None:
         return False
     return key in ID_KEYS or key.endswith(ID_KEY_ENDINGS)
+
+
+def secret_name_beside_a_value(dictionary: dict[Any, Any]) -> str | None:
+    """The name like a secret that `dictionary` gives beside its value (NAME_KEYS), or None."""
+    for name_key in NAME_KEYS:
+        name = dictionary.get(name_key)
+        if isinstance(name, str) and SECRET_KEY_PATTERN.fullmatch(name) is not None:
+            return name
+    return None
 
 
 def is_a_named_secret(key: str, value: str) -> bool:

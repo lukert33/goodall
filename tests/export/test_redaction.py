@@ -21,6 +21,7 @@ import pytest
 from redaction_corpus import (
     ALL_RULES,
     KNOWN_MISSES,
+    KNOWN_VALUE_MISSES,
     PLANTED_ITEMS,
     PLANTED_VALUES,
     SECRETS,
@@ -127,6 +128,29 @@ def test_no_planted_secret_survives_when_the_whole_corpus_is_redacted_by_one_red
 @pytest.mark.parametrize("planted_value", PLANTED_VALUES, ids=lambda planted_value: json.dumps(planted_value.value))
 def test_every_planted_value_is_found_in_the_dictionary_that_holds_it(planted_value: PlantedValue) -> None:
     assert is_value_found(planted_value), json.dumps(Redactor(CORPUS_TERMS).redact_value(planted_value.value))
+
+
+@pytest.mark.parametrize(("what", "value", "survives"), KNOWN_VALUE_MISSES)
+def test_what_version_0_is_known_to_miss_in_a_dictionary_survives(what: str, value: object, survives: str) -> None:
+    # If this fails, version 0 has started finding it: move it to
+    # PLANTED_VALUES and out of "What version 0 misses".
+    assert survives in json.dumps(Redactor(CORPUS_TERMS).redact_value(value)), what
+
+
+def test_a_value_beside_a_name_that_is_not_a_secret_is_redacted_as_usual() -> None:
+    value = {
+        "env": [{"name": "EDITOR", "value": "made-up-editor"}, {"name": "HOME", "value": "/Users/adalovelace"}],
+        "secret_settings": {"enabled": True, "rotation_days": 90, "note": "kept"},
+        "usage_tokens": {"input": 1234567},
+    }
+
+    after = Redactor([]).redact_value(value)
+
+    assert after == {
+        "env": [{"name": "EDITOR", "value": "made-up-editor"}, {"name": "HOME", "value": "/Users/[USER]"}],
+        "secret_settings": {"enabled": True, "rotation_days": 90, "note": "kept"},
+        "usage_tokens": {"input": 1234567},
+    }
 
 
 def test_settings_and_counts_under_a_key_named_like_a_secret_are_kept_as_they_were() -> None:
@@ -518,7 +542,7 @@ def test_a_longer_term_wins_over_a_shorter_one_inside_it() -> None:
 if __name__ == "__main__":
     for rule_name, (found_count, total_count) in recall_per_rule().items():
         print(f"{rule_name}: {found_count} of {total_count}")
-    print(f"known misses: {len(KNOWN_MISSES)}")
+    print(f"known misses: {len(KNOWN_MISSES) + len(KNOWN_VALUE_MISSES)}")
 
 
 def test_the_note_in_place_of_words_given_to_an_agent_is_kept_whole_and_the_text_around_it_redacted() -> None:
