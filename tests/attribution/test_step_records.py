@@ -372,3 +372,29 @@ def test_an_attachment_is_carried_only_when_it_is_a_prompt_the_person_queued(tmp
     records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [], [])
 
     assert records == [{"type": "queued_command", "prompt": "A made-up queued prompt."}, None]
+
+
+def test_a_codex_shell_call_carries_its_command_and_never_its_folder_user_or_environment(tmp_path: Path) -> None:
+    shell_call = {
+        "type": "local_shell_call",
+        "call_id": "call_made_up",
+        "status": "completed",
+        "action": {
+            "type": "exec",
+            "command": ["bash", "-lc", "ls"],
+            "timeout_ms": 10000,
+            "working_directory": "/Users/example/work/made-up-project",
+            "user": "made-up-user",
+            "env": {"MADE_UP_TOKEN": "tok-abcdef"},
+        },
+    }
+    write_lines(
+        tmp_path / "sessions" / "rollout.jsonl",
+        [{"timestamp": "2026-12-01T09:00:00.000Z", "type": "response_item", "payload": shell_call}],
+    )
+    entries = [entry("codex", "codex_home", "sessions/rollout.jsonl", 1, None, "tool_call")]
+
+    records = records_of_steps(entries, {"codex_home": [tmp_path]}, [], [])
+
+    action = {"type": "exec", "command": ["bash", "-lc", "ls"]}
+    assert records == [{"type": "local_shell_call", "status": "completed", "action": action}]

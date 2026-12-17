@@ -136,7 +136,7 @@ the rest of the range as metadata. The code that finds a step's record is
    | Codex: reasoning | `type`, `summary` and `content` (each item: `type`, `text`) |
    | Codex: a tool call | `type`, and `arguments`, or `input` and `status` |
    | Codex: a tool's output | `type`, `output` (a text, or each item: `type`, `text`) |
-   | Codex: a shell call | `type`, `action`, `status` |
+   | Codex: a shell call | `type`, `action` (of it: `type`, `command`), `status` |
    | Antigravity: a step | `source`, `type`, `status`, `content`, `thinking`, `tool_calls` (each: `args`) |
    | Any other kind | `type` |
 

@@ -46,13 +46,15 @@ Decisions a reader would otherwise reverse-engineer:
   is carried is the words: a prompt, a reply, the reasoning, a tool
   call's input and a tool's result, with what says which they are
   (`type`, a message's `role`, whether a result is an error, a step's
-  status). What is not: the record's own ids and pointers, which point
-  back to the raw records; a signature or an encrypted copy, which are not
-  words; a tool's own name, which the entry already gives from goodall's
-  list (an MCP server's name is in the raw one), wherever it is, a tool
-  reference's `tool_name` and an Antigravity tool call's `name` included;
-  and times to the second, where the export cuts every time to the
-  minute. A part of a kind CARRIED does not name carries only its `type`.
+  status). Of a Codex shell call's `action`, only the command is carried,
+  never the folder it ran in, the user it ran as or the environment it
+  was given, which can hold a token. What is not: the record's own ids
+  and pointers, which point back to the raw records; a signature or an
+  encrypted copy, which are not words; a tool's own name, which the entry
+  already gives from goodall's list (an MCP server's name is in the raw
+  one), wherever it is, a tool reference's `tool_name` and an Antigravity
+  tool call's `name` included; and times to the second, where the export
+  cuts every time to the minute. A part of a kind CARRIED does not name carries only its `type`.
 - A tool call's input and a tool's own output are carried whole, every
   key in them, because they are the agent's and the tool's words, and a
   key inside them (a `name`, an `id`) means whatever the agent meant by
@@ -103,6 +105,7 @@ CLAUDE_BLOCK = "claude_block"
 CLAUDE_ATTACHMENT = "claude_attachment"
 CODEX_PAYLOAD = "codex_payload"
 CODEX_CONTENT_ITEM = "codex_content_item"
+CODEX_SHELL_ACTION = "codex_shell_action"
 ANTIGRAVITY_STEP = "antigravity_step"
 ANTIGRAVITY_TOOL_CALL = "antigravity_tool_call"
 CARRIED: dict[str, dict[str, dict[str, str]]] = {
@@ -126,7 +129,13 @@ CARRIED: dict[str, dict[str, dict[str, str]]] = {
         "function_call_output": {"type": WHOLE, "output": CODEX_CONTENT_ITEM},
         "custom_tool_call": {"type": WHOLE, "input": WHOLE, "status": WHOLE},
         "custom_tool_call_output": {"type": WHOLE, "output": CODEX_CONTENT_ITEM},
-        "local_shell_call": {"type": WHOLE, "action": WHOLE, "status": WHOLE},
+        "local_shell_call": {"type": WHOLE, "action": CODEX_SHELL_ACTION, "status": WHOLE},
+    },
+    # A Codex shell call's `action`: the command alone. Beside it Codex keeps
+    # the folder it ran in, the user it ran as and the environment it was
+    # given, which can hold a token, and none of those is the agent's words.
+    CODEX_SHELL_ACTION: {
+        "exec": {"type": WHOLE, "command": WHOLE},
     },
     # An item of a Codex message's `content`, a reasoning's `summary`, or a tool's `output`.
     CODEX_CONTENT_ITEM: {
