@@ -103,6 +103,7 @@ from goodall.capture import (
 from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT
 from goodall.capture.record_repo import write_record
 from goodall.core import exit_codes
+from goodall.core.durations import describe_time
 from goodall.core.eval_config import (
     EvalForThisAccount,
     activitywatch_is_the_persons_own,
@@ -1113,7 +1114,7 @@ def settle(
 
 def idle_closing(marker: work_blocks.RunningWorkBlock) -> Closing:
     """What is said about a work block goodall closed at its last heartbeat because it was left idle."""
-    idle_limit = describe_duration(work_blocks.IDLE_LIMIT)
+    idle_limit = describe_time(work_blocks.IDLE_LIMIT)
     last_heartbeat = describe_moment(marker.last_heartbeat_at)
     paragraph = (
         f"Your work block on {marker.record.workstream}, started {describe_moment(marker.record.started_at)}, "
@@ -1129,7 +1130,7 @@ def timed_out_closing(marker: work_blocks.RunningWorkBlock, deadline: datetime) 
     """What is said about a work block goodall ended at its time limit's deadline (ADR 0021)."""
     # The checks in work_blocks guarantee a timed-out block has a time limit.
     assert marker.record.time_limit_minutes is not None
-    time_limit = describe_duration(timedelta(minutes=marker.record.time_limit_minutes))
+    time_limit = describe_time(timedelta(minutes=marker.record.time_limit_minutes))
     ended = describe_moment(deadline)
     paragraph = (
         f"Your work block on {marker.record.workstream}, started {describe_moment(marker.record.started_at)}, "
@@ -1477,13 +1478,17 @@ RECORD_COMMITTED = "Its record is committed in the record repo on this Mac."
 
 
 def describe_length(record: records.WorkBlockRecord) -> str:
-    """How long an ended work block ran, as `2 h 5 min`."""
+    """How long an ended work block ran, for goodall stop's sentence: `2 hours and 5 minutes`."""
     assert record.ended_at is not None
-    return describe_duration(record.ended_at - record.started_at)
+    return describe_time(record.ended_at - record.started_at)
 
 
 def describe_duration(duration: timedelta) -> str:
-    """A length of time for a person, in whole minutes: `2 h 5 min`, `40 min`."""
+    """A length of time for a label or fact value, in whole minutes: `2 h 5 min`, `40 min`.
+
+    A sentence writes its units out instead, with goodall.core.durations.describe_time
+    (the owner, 2026-12-16).
+    """
     total_minutes = int(duration.total_seconds() // 60)
     hours, minutes = divmod(total_minutes, 60)
     if minutes == 0 and hours > 0:

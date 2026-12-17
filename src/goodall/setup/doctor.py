@@ -70,6 +70,7 @@ from goodall.setup.program_checks import PROGRAM_CHECKS
 from goodall.setup.secrets_checks import CHECKS_UNVERIFIABLE_WITHOUT_A_SECRET, SECRETS_CHECKS
 from goodall.setup.settings_checks import SETTINGS_CHECKS
 from goodall.setup.telemetry_checks import TELEMETRY_CHECKS
+from goodall.setup.update_check_checks import UPDATE_CHECK_CHECKS
 
 # The layout of `goodall doctor --json`. Version 2 renamed a check's
 # `waiting_for` to `waiting_for_check_id`, because its value is the id of
@@ -82,7 +83,8 @@ DOCTOR_JSON_SCHEMA_VERSION = 2
 # checks of the env file and the shared env file (secrets); then Claude
 # Code's hooks; then the active work block's telemetry receiver; last, the
 # eval account's ActivityWatch, which only an eval that includes it asks about;
-# and after everything about this account, the first sign-in setup shared by
+# then whether goodall looks for a newer version once a day
+# (goodall.setup.update_check_checks); and after everything about this account, the first sign-in setup shared by
 # the whole Mac (goodall.setup.first_sign_in_checks). A check
 # is shown under its group's heading wherever it runs: the secrets
 # manager's command, which waits for the env file, is shown under "Tools".
@@ -94,6 +96,7 @@ DOCTOR_CHECKS: list[Check] = [
     *ANTIGRAVITY_CHECKS,
     *TELEMETRY_CHECKS,
     *ACTIVITYWATCH_CHECKS,
+    *UPDATE_CHECK_CHECKS,
     *FIRST_SIGN_IN_CHECKS,
 ]
 

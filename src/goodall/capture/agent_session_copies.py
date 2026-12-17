@@ -64,6 +64,13 @@ Decisions a reader would otherwise reverse-engineer:
   not bear its record out is copied as the person's, and noted, and goodall
   warns of it; that is a warning, not a problem, so it never keeps a work
   block's note.
+- A fork a person made of such a session (`claude --resume <id>
+  --fork-session`) has an id no record names, but its transcript copies
+  goodall's opening, a note's prose included, so it is copied apart too
+  (is_fork_of_goodall_started_session). Being a fork is checked only for a
+  session with a record inside the work block, after the cheaper checks,
+  because it reads the transcript and copying looks at every session in
+  the account.
 """
 
 import json
@@ -586,7 +593,9 @@ def copy_agent_sessions_inside(
 
     Being in `goodall_started` counts only for a session whose own
     records bear it out (how_to_copy_goodall_started). Any other session
-    a record names is copied as the person's, and noted.
+    a record names is copied as the person's, and noted. A session a
+    person forked from one in `goodall_started` is copied apart as well
+    (is_fork_of_goodall_started_session), for the same reason.
     """
     found = app_family.find_agent_sessions(log_directory)
     result.problems.extend(found.problems)
@@ -607,6 +616,10 @@ def copy_agent_sessions_inside(
                 continue
             if how_to_copy is GoodallStartedCopy.AS_THE_PERSONS_AND_NOTED:
                 note_goodall_started_not_matching(log_directory, agent_session.id, now, result)
+            if how_to_copy is GoodallStartedCopy.AS_THE_PERSONS and is_fork_of_goodall_started_session(
+                app_family, agent_session, goodall_started
+            ):
+                copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
             if copies_root != log_directory:
                 make_folders(log_directory, [goodall_started_sessions.COPIES_FOLDER_NAME])
             copying = app_family.copy_agent_session(agent_session, copies_root, now)
@@ -621,6 +634,28 @@ def copy_agent_sessions_inside(
             result.problems.append(f"{described}: {describe_skipped(copying.skipped)}.")
         result.agent_sessions_copied += 1
         result.earlier_copies_kept += copying.earlier_copies_kept()
+
+
+def is_fork_of_goodall_started_session(
+    app_family: AppFamily, agent_session: AgentSession, goodall_started: set[tuple[str, str]]
+) -> bool:
+    """True when the agent session is a fork of one goodall started, borne out by its own opening.
+
+    A fork (claude_family.forked_from) has an id of its own, which no
+    record names, but it begins with a copy of goodall's run: what goodall
+    gave the model, which may hold a note's prose (ADR 0031). It counts
+    only when it names a session in `goodall_started` and also opens as
+    goodall's run does, the same check that bears out a record, so that a
+    session that merely names goodall's is still the person's. Reads the
+    transcript's opening, so callers ask it only of a session with a record
+    inside the work block. Never raises.
+    """
+    if not goodall_started:
+        return False
+    forked_from = app_family.forked_from(agent_session)
+    if forked_from is None or (app_family.name, forked_from) not in goodall_started:
+        return False
+    return app_family.opens_as_goodall_run(agent_session)
 
 
 def codex_threads_to_copy(log_directory: Path, started_at: datetime, ended_at: datetime) -> tuple[str, ...]:

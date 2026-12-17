@@ -110,17 +110,6 @@ def test_a_moment_in_front_or_one_with_no_duration_is_under_a_minute() -> None:
     assert "for under a minute of" in kinds_and_words([focus("Claude", 0, 0.5)])[0][1]
 
 
-def test_a_time_in_a_warning_sentence_is_written_out_in_words() -> None:
-    # The owner, 2026-12-16: in sentences, write out "minutes" and "hours";
-    # abbreviations are for labels, such as a timeline row's "(10 min)".
-    assert timeline_gaps.describe_time(timedelta(minutes=1)) == "1 minute"
-    assert timeline_gaps.describe_time(timedelta(minutes=24, seconds=50)) == "24 minutes"
-    assert timeline_gaps.describe_time(timedelta(hours=1)) == "1 hour"
-    assert timeline_gaps.describe_time(timedelta(hours=2)) == "2 hours"
-    assert timeline_gaps.describe_time(timedelta(hours=1, minutes=1)) == "1 hour and 1 minute"
-    assert timeline_gaps.describe_time(timedelta(hours=2, minutes=5)) == "2 hours and 5 minutes"
-
-
 def test_an_application_never_in_front_is_not_named() -> None:
     assert kinds_and_words([focus("Safari", 0, 30)]) == []
 
@@ -161,3 +150,60 @@ def test_every_warning_but_the_claude_apps_says_what_to_do_next() -> None:
     assert warnings[0].what_to_do_next == ""
     for warning in warnings[1:]:
         assert "goodall annotate" in warning.what_to_do_next
+
+
+def fork_without_its_start(minutes_in: float) -> TimelineEntry:
+    """The entry a Codex thread forked from a thread not in the timeline begins with (timeline Codex rule 13)."""
+    return TimelineEntry(
+        started_at=STARTED_AT + timedelta(minutes=minutes_in),
+        duration_seconds=None,
+        source="codex",
+        kind="forked_from_thread_not_in_timeline",
+        actor="harness",
+        raw_record=POINTER,
+        position=1,
+        source_application="codex_tui",
+    )
+
+
+def test_a_codex_thread_forked_from_a_thread_not_in_the_timeline_is_named() -> None:
+    warnings = timeline_gaps.gap_warnings(
+        [fork_without_its_start(5), agent_entry("codex", "codex_tui")], STARTED_AT, SHOWN_UNTIL_AT, 0
+    )
+
+    assert [(warning.kind, warning.what_happened) for warning in warnings] == [
+        (
+            "forked_thread_start_not_in_timeline",
+            "A Codex thread in this work block was forked from another thread, "
+            "and the part before the fork is not in the timeline.",
+        )
+    ]
+    assert warnings[0].why == (
+        "Codex writes only what happens after a fork to the forked thread's file. "
+        "Goodall copies a Codex thread only when it has a record inside a work block."
+    )
+    assert warnings[0].what_to_do_next == (
+        "If the part before the fork matters to this work, say what it held in a note with `goodall annotate`, "
+        "so the record shows it."
+    )
+
+
+def test_several_forked_codex_threads_are_counted_in_one_warning_after_the_applications() -> None:
+    entries = [fork_without_its_start(5), fork_without_its_start(20), focus("Claude", 0, 4)]
+
+    assert kinds_and_words(entries) == [
+        (
+            "application_in_front_without_agent_session",
+            "The Claude app was in front for 4 minutes of this work block, "
+            "and no agent session from it is in the timeline.",
+        ),
+        (
+            "forked_thread_start_not_in_timeline",
+            "2 Codex threads in this work block were forked from other threads, "
+            "and the parts before the forks are not in the timeline.",
+        ),
+    ]
+
+
+def test_a_codex_thread_with_no_fork_without_its_start_is_not_named() -> None:
+    assert kinds_and_words([agent_entry("codex", "codex_tui")]) == []

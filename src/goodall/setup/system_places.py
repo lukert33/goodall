@@ -57,6 +57,15 @@ and it must never run in any other: one in `/Library/LaunchAgents` would
 start it in every account on the Mac. It is named here beside the others
 so that teardown (Beads issue goodall-ayy.4) finds every file goodall puts
 on the Mac in one place.
+
+A second LaunchAgent is in the account's own `~/Library/LaunchAgents` for
+the same reason: the one that runs `goodall update --check` once a day
+(`update_check_agent_file`, goodall-oxkk.5). Onboarding writes it in every
+account mode, and teardown removes it. Per account, not in
+`/Library/LaunchAgents`, because the check's answer is kept in each
+account's own settings folder, and an account where goodall was never set
+up should not look for anything. So "once a day" means once a day in each
+account that was set up.
 """
 
 import os
@@ -116,6 +125,18 @@ INSTALLED_GOODALL_IN_FOLDER = Path("bin") / "goodall"
 ACTIVITYWATCH_LABEL = "io.github.lukert33.goodall.activitywatch"
 LAUNCH_AGENTS_IN_HOME = Path("Library") / "LaunchAgents"
 ACTIVITYWATCH_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / f"{ACTIVITYWATCH_LABEL}.plist"
+
+# The LaunchAgent that runs `goodall update --check` once a day, in the
+# account's own LaunchAgents folder (see the module docstring), its label,
+# and the time of day it runs. launchd runs a run missed while the Mac was
+# asleep when it wakes (launchd.plist(5), StartCalendarInterval). It runs a
+# LaunchAgent only while its account is signed in, so a noon missed while
+# the Mac was off or the account signed out is skipped, and the next check
+# is at the next noon the account is signed in.
+UPDATE_CHECK_LABEL = "io.github.lukert33.goodall.update-check"
+UPDATE_CHECK_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / f"{UPDATE_CHECK_LABEL}.plist"
+UPDATE_CHECK_HOUR = 12
+UPDATE_CHECK_MINUTE = 0
 
 # The LaunchAgent ActivityWatch's own start-at-login option writes, in the
 # same folder: `LAUNCH_AGENT_LABEL` in aw-qt's `aw_qt/autostart.py`, at the
@@ -327,6 +348,36 @@ def activitywatch_agent_text() -> str:
         "KeepAlive": {"SuccessfulExit": False},
         "LimitLoadToSessionType": "Aqua",
         "ProcessType": "Interactive",
+    }
+    return plistlib.dumps(agent).decode("utf-8")
+
+
+def update_check_agent_file() -> Path:
+    """The account's LaunchAgent that runs `goodall update --check` once a day.
+
+    A function, so it follows the home folder of the moment. Teardown
+    removes this file, after unloading it with `launchctl bootout
+    gui/<uid>/<UPDATE_CHECK_LABEL>` when launchd has it.
+    """
+    return Path.home() / UPDATE_CHECK_AGENT_IN_HOME
+
+
+def update_check_agent_text(goodall_program: str) -> str:
+    """The daily update check's LaunchAgent: run `<goodall_program> update --check` once a day, at noon.
+
+    No `RunAtLoad`, so signing in does not ask; the first check is at the
+    next noon, or at waking after it. Its output goes nowhere, because the
+    answer is kept in `update-check.json` (goodall.setup.update_check) and
+    a log would only grow. `ProcessType` Background lets macOS run it when
+    it costs the person least.
+    """
+    agent: dict[str, object] = {
+        "Label": UPDATE_CHECK_LABEL,
+        "ProgramArguments": [goodall_program, "update", "--check"],
+        "StartCalendarInterval": {"Hour": UPDATE_CHECK_HOUR, "Minute": UPDATE_CHECK_MINUTE},
+        "StandardOutPath": "/dev/null",
+        "StandardErrorPath": "/dev/null",
+        "ProcessType": "Background",
     }
     return plistlib.dumps(agent).decode("utf-8")
 

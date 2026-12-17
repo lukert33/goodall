@@ -25,7 +25,7 @@ def every_notification() -> list[notifications.Notification]:
         every.append(notifications.background_stop("research", reason))
     for reason in notifications.BACKGROUND_PAUSES:
         every.append(notifications.background_pause("research", reason))
-    every.append(notifications.closed_when_idle("research", "3 h", "Mon 16 Nov 2026, 17:02 GMT"))
+    every.append(notifications.closed_when_idle("research", "3 hours", "Mon 16 Nov 2026, 17:02 GMT"))
     every.append(notifications.closed_when_unreadable("research"))
     every.append(notifications.closed_when_unreadable("unknown"))
     return every
@@ -214,7 +214,7 @@ def test_the_time_limit_warning_asks_the_helper_for_a_keep_recording_button(
     (tmp_path / "goodall.app").mkdir()
     program = tmp_path / "goodall.app" / "Contents" / "MacOS" / "goodall-menu-bar-icon"
     runner = FakeRunner(real_programs=[])
-    notification = notifications.time_limit_near("research", "1 h", "Mon 16 Nov 2026, 10:30 GMT")
+    notification = notifications.time_limit_near("research", "1 hour", "Mon 16 Nov 2026, 10:30 GMT")
     runner.answer([str(program), "--notify", notification.title, notification.body, "keep-recording"])
 
     warning = notifications.show(runner, notification)

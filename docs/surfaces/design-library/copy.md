@@ -473,7 +473,7 @@ Other applications
 
 What you were doing yourself during your work blocks: which application was in front and when you were away. Window titles and web addresses stay on this Mac.
 
-100 steps and 5 h 10 min of your own activity during your work blocks go in the export. For each step: when it happened, what kind of step it was, and which tool. For your own activity: the application and the times. No prompts, replies, commands or window titles.
+100 steps and 5 hours and 10 minutes of your own activity during your work blocks go in the export. For each step: when it happened, what kind of step it was, and which tool. For your own activity: the application and the times. No prompts, replies, commands or window titles.
 
 Back
 Next
@@ -3169,7 +3169,7 @@ No step highlighted.
 In the export
 What you wrote in this export summary, first in the export
 Metadata about 100 steps across 3 agent apps
-Your own activity from ActivityWatch during your work blocks: 5 h 10 min in 3 applications and others
+Your own activity from ActivityWatch during your work blocks: 5 hours and 10 minutes in 3 applications and others
 Excluded from the export
 Notes and mistakes you marked during work blocks
 Window titles and web addresses from ActivityWatch
@@ -4140,7 +4140,7 @@ Show the tools the agent used
 
 01:00:00 PM
 HUMAN
-In Claude for 25 min 30 s
+In Claude for 25 minutes and 30 seconds
 01:04:00 PM
 HUMAN
 Asked the agent
@@ -4179,7 +4179,7 @@ The frost dates come from the county table, not from the agent.
 
 01:25:30 PM
 HUMAN
-In Claude for 25 min 30 s
+In Claude for 25 minutes and 30 seconds
 01:41:00 PM
 HUMAN
 Asked the agent
@@ -4197,31 +4197,31 @@ Checked. It is done.
 
 01:51:00 PM
 HUMAN
-In Terminal for 13 min 30 s
+In Terminal for 13 minutes and 30 seconds
 02:04:30 PM
 HUMAN
-In Terminal for 13 min 30 s
+In Terminal for 13 minutes and 30 seconds
 02:18:00 PM
 HUMAN
-In Safari for 12 min
+In Safari for 12 minutes
 02:30:00 PM
 HUMAN
-In Safari for 12 min
+In Safari for 12 minutes
 02:42:00 PM
 HUMAN
-In Notes for 7 min 30 s
+In Notes for 7 minutes and 30 seconds
 02:49:30 PM
 HUMAN
-In Notes for 7 min 30 s
+In Notes for 7 minutes and 30 seconds
 02:57:00 PM
 HUMAN
-In Preview for 4 min 30 s
+In Preview for 4 minutes and 30 seconds
 03:01:30 PM
 HUMAN
-In Preview for 4 min 30 s
+In Preview for 4 minutes and 30 seconds
 03:06:00 PM
 HUMAN
-In Claude for 24 min
+In Claude for 24 minutes
 Written by a model
 
 The part above is goodall listing what the record holds. This part is words a model wrote from that record when you asked, so check it against the rows above: it can be wrong, and it is never goodall's research output. It is kept on this Mac, labeled with the model that wrote it, and every earlier summary of the work block is kept beside the newest.
@@ -4675,6 +4675,24 @@ Sessions goodall could not place in a repository
 3 sessions, 30 Nov 2026 to 2 Dec 2026
 ```
 
+## The update page
+
+### Update goodall for every account
+
+[Picture](images/update-page.png). A newer version exists and goodall is installed for every account.
+
+```text
+goodall
+For observing interactions between apes and their tools.
+Goodall 0.2.0 is out
+
+Goodall is installed for every account on this Mac, so an administrator has to update it. In Terminal, they go to the goodall folder they installed from and run these commands.
+
+git fetch --tags
+git switch --detach v0.2.0
+scripts/install-for-every-account.sh
+```
+
 ## The menu bar icon
 
 ### Menu bar icon: Not set up
@@ -4807,7 +4825,7 @@ Drawn from the menu's model: the rows and the icon's look are the real ones.
 Mon 14 Dec 09:41
 Not recording
 "Stop recording" did not work.
-Details are in ~/evals/garden-pilot-logs
+Details are in ~/Library/Logs/goodall/menu-bar-icon.log
 Record work block
 ▸
 Pause
@@ -4816,6 +4834,134 @@ Add note…
 Mark mistake…
 Activity…
 Settings…
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: A newer version exists
+
+[Picture](images/menu-bar-8-update-offered.png). goodall is in the home folder; the item sits above Quit goodall.
+
+```text
+Mon 14 Dec 09:41
+Not recording
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: Updating
+
+[Picture](images/menu-bar-9-updating.png). Update goodall to 0.2.0 was chosen and the command is running.
+
+```text
+Mon 14 Dec 09:41
+Updating goodall…
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: The update did not work
+
+[Picture](images/menu-bar-10-update-did-not-work.png). The command failed; the item stays.
+
+```text
+Mon 14 Dec 09:41
+Not recording
+"Update goodall to 0.2.0" did not work.
+Details are in ~/Library/Logs/goodall/menu-bar-icon.log
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: A newer version exists, while recording
+
+[Picture](images/menu-bar-11-update-gray-while-recording.png). goodall update refuses during a work block, so the item is gray.
+
+```text
+Mon 14 Dec 09:41
+Recording planning since 09:30
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Recording planning since 09:30
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: A newer version exists, installed for every account
+
+[Picture](images/menu-bar-12-update-available.png). Only an administrator can update; the item opens a page that says how.
+
+```text
+Mon 14 Dec 09:41
+Not recording
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update available…
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: Opening the update page
+
+[Picture](images/menu-bar-13-opening-update-page.png). Update available… was chosen and the command is running.
+
+```text
+Mon 14 Dec 09:41
+Opening the update page…
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update available…
 Quit goodall
 Tool tip: Not recording
 Drawn from the menu's model: the rows and the icon's look are the real ones.

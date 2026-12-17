@@ -67,7 +67,7 @@ Decisions a reader would otherwise reverse-engineer:
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from goodall.attribution import timeline, timeline_records
@@ -91,6 +91,7 @@ from goodall.attribution.timeline_entries import (
 )
 from goodall.attribution.transcript_lines import numbered_lines, numbered_lines_of_byte_lines, record_of_line
 from goodall.capture import codex_family, records
+from goodall.core.durations import written_out
 
 # How many characters of one text are kept, and how many rows of one work block.
 MAXIMUM_TEXT_CHARACTERS = 1500
@@ -311,7 +312,10 @@ def row_for(entry: TimelineEntry, counts: dict[str, int], left_out: dict[str, in
 
 
 def describe_focus(entry: TimelineEntry) -> str:
-    """ "In Safari for 2 min 5 s": where the person was, from goodall's list of application names."""
+    """ "In Safari for 2 minutes and 5 seconds": where the person was, from goodall's list of application names.
+
+    A phrase read as a sentence, so the length is written out. A row's own length column would keep the short form.
+    """
     if entry.application is None or entry.application == "other_application":
         place = "an application goodall has no name for"
     else:
@@ -322,7 +326,7 @@ def describe_focus(entry: TimelineEntry) -> str:
         place = f"a file in {place}"
     if entry.duration_seconds is None:
         return f"In {place}"
-    return f"In {place} for {describe_seconds(entry.duration_seconds)}"
+    return f"In {place} for {written_out(timedelta(seconds=entry.duration_seconds))}"
 
 
 def describe_seconds(seconds: float) -> str:

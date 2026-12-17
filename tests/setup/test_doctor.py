@@ -47,8 +47,12 @@ ACCOUNT_GROUPS_COMMAND = ["/usr/bin/id", "-Gn"]
 
 # The command that asks Spotlight for every file it knows inside a folder,
 # by its full path (see goodall.setup.settings_checks). The folder differs in
-# every test, so tests build the command with this function.
-SPOTLIGHT_QUERY = "kMDItemFSName == '*'"
+# every test, so tests build the command with this function. It asks about
+# kMDItemDisplayName, which only Spotlight's index answers: a query on
+# kMDItemFSName is answered from the folder itself when the folder is not
+# indexed, so it listed every file in a correct `.noindex` folder and found
+# nothing in an indexed one (goodall-5300, docs/setup/spotlight-exclusion-findings.md).
+SPOTLIGHT_QUERY = "kMDItemDisplayName == '*'"
 
 
 def spotlight_command(folder: Path) -> list[str]:
@@ -295,7 +299,16 @@ def healthy_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvalAcco
     # The record repo is a real git repository, because real git checks it.
     # It has no remote: goodall keeps it on this Mac (ADR 0023).
     subprocess.run(["git", "init", "--quiet", str(account.record_repo)], check=True, capture_output=True)
+    # The daily update check's LaunchAgent, which onboarding writes, and the
+    # answer it found two hours ago (goodall-oxkk.5).
     monkeypatch.setenv("HOME", str(home_folder))
+    update_check_agent = system_places.update_check_agent_file()
+    update_check_agent.parent.mkdir(parents=True)
+    update_check_agent.write_text(system_places.update_check_agent_text(HOOK_GOODALL))
+    checked_at = datetime.now(UTC) - timedelta(hours=2, seconds=30)
+    (account.config_directory / "update-check.json").write_text(
+        json.dumps({"schema_version": 1, "checked_at": checked_at.isoformat(), "newest_version": "0.1.0"})
+    )
     monkeypatch.setenv("GOODALL_CONFIG_DIR", str(account.config_directory))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(account.claude_config_directory))
     # Doctor must not depend on, or write to, the folder it is run from.
@@ -375,6 +388,10 @@ ActivityWatch
   pass        ActivityWatch is started at sign-in, and again after a crash, by
               goodall's LaunchAgent alone
 
+Updates
+  pass        Goodall looks for a newer version once a day
+              Goodall last looked for a newer version 2 hours ago.
+
 First sign-in
   pass        goodall is installed for every account, and only root can change
               it
@@ -401,7 +418,7 @@ First sign-in
               administrator install has not been run.
 
 All checks passed. One thing goodall cannot check without reading a secret.
-36 passed, 0 warned, 0 failed, 0 skipped, 1 unverified
+37 passed, 0 warned, 0 failed, 0 skipped, 1 unverified
 """
 
 
@@ -462,9 +479,9 @@ First sign-in
               nothing to check: this account was set up by hand, or the
               administrator install has not been run.
 
-  skip        30 checks, waiting for: Local settings are found
+  skip        31 checks, waiting for: Local settings are found
 
-6 passed, 0 warned, 1 failed, 30 skipped, 0 unverified
+6 passed, 0 warned, 1 failed, 31 skipped, 0 unverified
 """
 
 
@@ -540,6 +557,7 @@ ALL_CHECK_IDS = [
     "activitywatch.afk_bucket_is_recent",
     "activitywatch.no_browser_watcher",
     "activitywatch.started_at_sign_in",
+    "updates.daily_check",
     "first_sign_in.goodall_for_every_account",
     "first_sign_in.staged_files_protected",
     "first_sign_in.launch_agents_in_place",
@@ -552,7 +570,7 @@ def test_healthy_setup_as_json_gives_the_same_results(healthy_account: EvalAccou
 
     assert exit_code == exit_codes.SUCCESS
     assert document["schema_version"] == 2
-    assert document["summary"] == {"passed": 36, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 37, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
     assert checks[0] == {
@@ -578,7 +596,7 @@ def test_missing_local_settings_as_json_names_what_each_skip_waited_for(settings
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.ERROR
-    assert document["summary"] == {"passed": 6, "warned": 0, "failed": 1, "skipped": 30, "unverified": 0}
+    assert document["summary"] == {"passed": 6, "warned": 0, "failed": 1, "skipped": 31, "unverified": 0}
     checks = document["checks"]
     assert isinstance(checks, list)
     failed_check = checks[0]
@@ -614,7 +632,7 @@ def test_invalid_local_settings_fail_once_and_name_every_problem(healthy_account
     assert "favorite_color" in standard_output
     assert standard_output.count("        Next: ") == 2
     assert "  skip        28 checks, waiting for: Local settings are valid\n" in standard_output
-    assert standard_output.endswith("8 passed, 0 warned, 1 failed, 28 skipped, 0 unverified\n")
+    assert standard_output.endswith("9 passed, 0 warned, 1 failed, 28 skipped, 0 unverified\n")
 
 
 def test_relative_settings_folder_override_fails_the_found_check(
@@ -691,6 +709,7 @@ def test_missing_record_repo_skips_the_eval_config_but_still_checks_the_log_dire
         "activitywatch.afk_bucket_is_recent": "skip",
         "activitywatch.no_browser_watcher": "skip",
         "activitywatch.started_at_sign_in": "skip",
+        "updates.daily_check": "pass",
         # Shared by the whole Mac, so they wait for nothing in this account.
         "first_sign_in.goodall_for_every_account": "pass",
         "first_sign_in.staged_files_protected": "pass",
@@ -806,6 +825,18 @@ def test_the_spotlight_question_is_a_read_only_query_of_the_log_directory_alone(
     assert [command.arguments for command in spotlight_commands] == [spotlight_command(healthy_account.log_directory)]
 
 
+def test_the_spotlight_question_never_asks_about_file_names_which_mdfind_answers_without_the_index(
+    healthy_account: EvalAccount,
+) -> None:
+    runner = healthy_runner()
+
+    run_goodall(["doctor"], runner)
+
+    for command in runner.calls:
+        if command.arguments[0] == "/usr/bin/mdfind":
+            assert "kMDItemFSName" not in command.arguments[-1]
+
+
 def test_unreachable_log_directory_is_a_warning_with_a_next_step_and_exits_0(healthy_account: EvalAccount) -> None:
     # An unplugged drive: goodall is not recording, but nothing is broken.
     healthy_account.settings_file.write_text(
@@ -817,7 +848,7 @@ def test_unreachable_log_directory_is_a_warning_with_a_next_step_and_exits_0(hea
     assert exit_code == exit_codes.SUCCESS
     assert "  warn        The log directory can be written to\n              Not recording:" in standard_output
     assert "        Next: If the log directory is on an external drive, connect it." in standard_output
-    assert standard_output.endswith("35 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("36 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
 
     json_exit_code, document = doctor_json()
     assert json_exit_code == exit_code
@@ -844,7 +875,7 @@ def test_contributor_and_main_workstream_are_reported_as_separate_checks(healthy
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.ERROR
-    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 2, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 2, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
     assert [failure["kind"] for failure in checks[6]["failures"]] == ["contributor_not_in_roster"]
@@ -1014,7 +1045,7 @@ def test_missing_git_is_one_failure_and_the_record_repo_check_waits_for_it(healt
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 33, "warned": 0, "failed": 1, "skipped": 2, "unverified": 1}
+    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 1, "skipped": 2, "unverified": 1}
     git_check = check_document(document, "tools.git_installed")
     assert git_check["status"] == "fail"
     assert isinstance(git_check["next_step"], str)
@@ -1030,7 +1061,7 @@ def test_missing_op_fails_the_secrets_manager_check_naming_1password(healthy_acc
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 33, "warned": 0, "failed": 1, "skipped": 3, "unverified": 0}
+    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 1, "skipped": 3, "unverified": 0}
     secrets_manager_check = check_document(document, "tools.secrets_manager_installed")
     assert secrets_manager_check["status"] == "fail"
     assert isinstance(secrets_manager_check["detail"], str)
@@ -1109,7 +1140,7 @@ def test_an_administrator_account_fails_with_why_a_standard_account_is_required(
     # It says what the account's rights are, and predicts nothing about what an agent will do or reach.
     assert "safe to hand to an agent" not in report_text
     assert "cannot reach other accounts' files" not in report_text
-    assert standard_output.endswith("35 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("36 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
 
 
 def test_an_administrator_account_with_no_setup_is_pointed_at_onboard_to_create_a_standard_account(
@@ -1169,7 +1200,7 @@ def test_in_mixed_account_mode_an_administrator_account_is_a_warning_that_recomm
     assert "is an administrator (it is in the admin group)" in report_text
     assert "mixed account mode" in report_text
     assert "An eval account is the recommended setup" in report_text
-    assert standard_output.endswith("35 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("36 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
 
 
 def test_in_mixed_account_mode_a_standard_account_passes(healthy_account: EvalAccount) -> None:
@@ -1216,7 +1247,7 @@ def test_a_record_repo_folder_that_is_not_a_git_repository_fails(healthy_account
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 1, "skipped": 1, "unverified": 1}
+    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 1, "skipped": 1, "unverified": 1}
     git_repository_check = check_document(document, "record_repo.is_git_repository")
     assert git_repository_check["status"] == "fail"
     assert isinstance(git_repository_check["detail"], str)
@@ -1257,7 +1288,7 @@ def test_a_record_repo_check_whose_git_never_finishes_says_so(healthy_account: E
     assert git_repository_check["status"] == "fail"
     assert isinstance(git_repository_check["detail"], str)
     assert "could not ask git" in git_repository_check["detail"]
-    assert "`git rev-parse --show-toplevel` timed out after 10 s" in git_repository_check["detail"]
+    assert "`git rev-parse --show-toplevel` timed out after 10 seconds" in git_repository_check["detail"]
 
 
 def test_a_command_the_fake_runner_was_not_told_about_fails_the_test_and_names_it(
@@ -1287,9 +1318,9 @@ def test_an_account_check_that_never_finishes_is_reported_as_timed_out_and_docto
     account_check = check_document(document, "eval_account.standard_account")
     assert account_check["status"] == "fail"
     assert isinstance(account_check["detail"], str)
-    assert "`/usr/bin/id -Gn` timed out after 10 s" in account_check["detail"]
+    assert "`/usr/bin/id -Gn` timed out after 10 seconds" in account_check["detail"]
     # Every other check still ran.
-    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 36, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
 
 
 # A recognisable fake key. If any part of it shows up in goodall's output,
@@ -1781,7 +1812,7 @@ def test_a_secrets_manager_that_never_answers_fails_within_its_timeout(healthy_a
     assert signed_in_check["status"] == "fail"
     assert failure_kinds(document, "secrets.secrets_manager_signed_in") == ["secrets_manager_did_not_answer"]
     assert isinstance(signed_in_check["detail"], str)
-    assert "`op whoami` timed out after 10 s" in signed_in_check["detail"]
+    assert "`op whoami` timed out after 10 seconds" in signed_in_check["detail"]
 
 
 def test_an_env_file_with_no_references_does_not_ask_the_secrets_manager_anything(
@@ -1845,7 +1876,7 @@ def test_references_whose_items_could_not_be_listed_in_time_are_unverified_not_p
     report_text = " ".join(standard_output.split())
     assert "ANTHROPIC_API_KEY_ENGINEERING (line 3)" in report_text
     assert "ANTHROPIC_ADMIN_KEY (line 5)" in report_text
-    assert "`op item list` did not answer within 10 s" in report_text
+    assert "`op item list` did not answer within 10 seconds" in report_text
     assert EVAL_VAULT_ID not in standard_output + json.dumps(document)
 
 
@@ -1897,7 +1928,7 @@ def test_a_report_whose_only_unverified_check_needs_a_secret_reads_as_healthy(he
     last_lines = standard_output.splitlines()[-2:]
     assert last_lines == [
         "All checks passed. One thing goodall cannot check without reading a secret.",
-        "36 passed, 0 warned, 0 failed, 0 skipped, 1 unverified",
+        "37 passed, 0 warned, 0 failed, 0 skipped, 1 unverified",
     ]
     # The check itself keeps its status and says when a wrong field shows up.
     assert "  unverified  Each secret reference names a field that exists\n" in standard_output
@@ -1906,7 +1937,7 @@ def test_a_report_whose_only_unverified_check_needs_a_secret_reads_as_healthy(he
         report_text
     )
     # --json is unchanged: the count is still there, and nothing calls it a pass.
-    assert document["summary"] == {"passed": 36, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 37, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     assert check_document(document, "secrets.referenced_fields_exist")["status"] == "unverified"
 
 
@@ -1931,7 +1962,7 @@ def test_a_report_with_a_warning_has_no_all_passed_line(healthy_account: EvalAcc
 
     assert exit_code == exit_codes.SUCCESS
     assert "All checks passed" not in standard_output
-    assert standard_output.splitlines()[-1] == "35 passed, 1 warned, 0 failed, 0 skipped, 1 unverified"
+    assert standard_output.splitlines()[-1] == "36 passed, 1 warned, 0 failed, 0 skipped, 1 unverified"
 
 
 def test_an_env_file_with_no_references_has_no_field_to_leave_unverified(healthy_account: EvalAccount) -> None:
@@ -2397,7 +2428,7 @@ def test_doctor_passes_on_a_mac_without_gh_and_never_runs_it(healthy_account: Ev
     exit_code, document = doctor_json(runner)
 
     assert exit_code == exit_codes.SUCCESS
-    assert document["summary"] == {"passed": 36, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 37, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     for command in runner.calls:
         assert Path(command.arguments[0]).name != "gh"
 
@@ -3357,7 +3388,7 @@ def test_a_healthy_activitywatch_passes_every_check(healthy_account: EvalAccount
     assert exit_code == exit_codes.SUCCESS
     assert activitywatch_statuses(document) == ["pass", "pass", "pass", "pass"]
     assert statuses(document)[STARTED_AT_SIGN_IN_CHECK] == "pass"
-    assert document["summary"] == {"passed": 36, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 37, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
 
 
 def test_a_missing_activitywatch_launch_agent_is_a_warning_with_a_next_step(healthy_account: EvalAccount) -> None:

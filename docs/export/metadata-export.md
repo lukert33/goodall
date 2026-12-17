@@ -6,7 +6,7 @@ applies ADR 0017's release steps to the timeline
 (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **14** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **15** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The tiers
@@ -361,16 +361,23 @@ are.
 5. **An entry keeps only these**: `started_at`, `duration_seconds`,
    `actor`, `kind`, `category`, `tool`, `application`, `outcome`,
    `in_subagent`, `source`, `source_application`, and its `session`,
-   `project` and `work_block`. A work block keeps `started_at`, `ended_at`
-   and `end_state`.
+   `project` and `work_block`. A work block keeps `started_at`, `ended_at`,
+   `end_state` and (new in rules version 15, Beads `goodall-h78k`)
+   `account_mode`: `dedicated` or `mixed`, the account mode it was
+   recorded in (ADR 0021), so a reader can tell a work block recorded in a
+   person's own account from one recorded in an eval account used for
+   nothing else. A work block recorded before goodall wrote the account
+   mode is `dedicated`, since every eval account was dedicated then, and
+   one whose record holds any other value (only a hand-edited file can)
+   is `null`.
 6. **Every value is checked again before anything is written.** Each
    listed column must hold a value from its list in
    `src/goodall/attribution/timeline_entries.py`, each id must be one the
-   export gave, and `end_state` must be on its list. One value off its list
-   refuses the whole export, and the failure names the column, never the
-   value. A note's or a mistake's `kind`, `actor` and `work_block` are
-   checked the same way; its `text` is the one value that is not from a
-   list, and it has passed redaction.
+   export gave, and `end_state` and `account_mode` must be on their
+   lists. One value off its list refuses the whole export, and the
+   failure names the column, never the value. A note's or a mistake's
+   `kind`, `actor` and `work_block` are checked the same way; its `text`
+   is the one value that is not from a list, and it has passed redaction.
 
 ## What it cannot promise
 

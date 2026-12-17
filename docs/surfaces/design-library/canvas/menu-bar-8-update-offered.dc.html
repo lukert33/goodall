@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Menu bar icon: A newer version exists</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.gd-root { margin: 0; background: #d9d6cf; font: 13px -apple-system, "SF Pro Text", Helvetica, sans-serif; color: #1d1d1f; }
+.bar { height: 28px; background: #efeae0; display: flex; justify-content: flex-end; align-items: center; padding: 0 16px;
+       gap: 14px; border-bottom: 1px solid #c9c4b8; font-size: 13px; }
+.bar .icon { display: inline-flex; align-items: center; position: relative; }
+.bar .dot { position: absolute; right: -4px; top: -3px; width: 7px; height: 7px; border-radius: 50%; }
+.menu { margin: 0 16px 0 auto; width: 270px; background: #f6f4ef; border: 1px solid #c9c4b8; border-radius: 8px;
+        padding: 5px 0; box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.row { padding: 3px 14px; display: flex; justify-content: space-between; }
+.row.gray { color: #8a8a8a; }
+.sep { height: 1px; background: #d5d0c4; margin: 5px 0; }
+.tip { margin: 10px 16px 0 auto; width: 270px; font-size: 11px; color: #555; }
+.note { margin: 14px 16px; font-size: 11px; color: #555; max-width: 270px; margin-left: auto; }
+.steps-list,.steps,[class*=steps]{max-height:none !important}
+</style>
+</helmet>
+<div class="gd-root" style="width: 360px; min-height: 321px">
+<div class="bar">
+<span class="icon">
+<svg width="39" height="27" viewBox="0 0 26 24"><g stroke="#1d1d1f" stroke-width="1.8"><circle cx="7" cy="14" r="5.5" fill="none"></circle><circle cx="19" cy="14" r="5.5" fill="none"></circle><path d="M5 8 L6 3 M21 8 L20 3 M12 12 L14 12" fill="none"></path></g></svg></span>
+<span>Mon 14 Dec  09:41</span></div>
+<div class="menu">
+<div class="row gray">
+<span>Not recording</span></div>
+<div class="sep"></div>
+<div class="row">
+<span>Record work block</span>
+<span>▸</span></div>
+<div class="row gray">
+<span>Pause</span></div>
+<div class="row gray">
+<span>Stop recording</span></div>
+<div class="row">
+<span>Add note…</span></div>
+<div class="row">
+<span>Mark mistake…</span></div>
+<div class="row">
+<span>Activity…</span></div>
+<div class="sep"></div>
+<div class="row">
+<span>Settings…</span></div>
+<div class="row">
+<span>Update goodall to 0.2.0</span></div>
+<div class="row">
+<span>Quit goodall</span></div></div>
+<div class="tip">Tool tip: Not recording</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":360,"height":321}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

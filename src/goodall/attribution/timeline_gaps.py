@@ -10,8 +10,10 @@ A reader of a timeline sees only what goodall recorded. When the person
 spent time in an application that holds agent sessions goodall does not
 copy (a Cowork conversation in the Claude app, a chat in the ChatGPT app),
 or in one whose sessions goodall copies but does not yet turn into entries
-(Antigravity), the timeline alone suggests that work never happened. Each
-warning here names one such application, from two kinds of evidence:
+(Antigravity), the timeline alone suggests that work never happened. And
+a Codex thread forked from a thread goodall did not copy begins partway
+through. Each warning here names one such application, from the first two
+kinds of evidence, or counts such threads, from the third:
 
 1. ActivityWatch saw an agent app in front (an `application_focus`
    entry), and no entry in the work block came from that application's
@@ -22,6 +24,10 @@ warning here names one such application, from two kinds of evidence:
    directory (docs/capture/source-applications.md) but no module builds
    entries from them yet (Beads goodall-fs9.36), so it is named whatever
    else the timeline holds.
+3. A Codex thread in the work block was forked from a thread the timeline
+   does not hold, so it begins with no first prompt: the entry
+   `forked_from_thread_not_in_timeline` says so (goodall.attribution.timeline_codex,
+   rule 13). One warning counts every such thread.
 
 Only ActivityWatch says what was in front, so without it, rule 1 says
 nothing. Nothing here is a rule about what an entry holds, so the timeline's
@@ -32,7 +38,13 @@ docs/attribution/timeline.md, "What the timeline leaves out".
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from goodall.attribution.timeline_entries import SOURCE_CLAUDE, SOURCE_CODEX, TimelineEntry
+from goodall.attribution.timeline_entries import (
+    KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE,
+    SOURCE_CLAUDE,
+    SOURCE_CODEX,
+    TimelineEntry,
+)
+from goodall.core.durations import describe_time
 from goodall.core.terminal import Failure
 
 # The ActivityWatch kind for an application in front (goodall.attribution.activitywatch,
@@ -112,7 +124,8 @@ def gap_warnings(
 
     `entries` are all the work block's entries, bookkeeping included, and
     `antigravity_conversation_count` is how many Antigravity conversations
-    its heartbeats named.
+    its heartbeats named. The order is the applications', then Antigravity,
+    then forked Codex threads.
     """
     warnings: list[Failure] = []
     for captured_from in CAPTURED_FROM:
@@ -135,7 +148,45 @@ def gap_warnings(
     antigravity_in_front = time_in_front_of(entries, ANTIGRAVITY, started_at, shown_until_at)
     if antigravity_in_front is not None or antigravity_conversation_count > 0:
         warnings.append(antigravity_warning(antigravity_in_front, antigravity_conversation_count))
+    fork_count = 0
+    for entry in entries:
+        if entry.kind == KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE:
+            fork_count += 1
+    if fork_count > 0:
+        warnings.append(forked_thread_warning(fork_count))
     return warnings
+
+
+def forked_thread_warning(fork_count: int) -> Failure:
+    """The warning that Codex threads in this work block begin at a fork, and the part before it is not in the timeline.
+
+    The words claim no more than goodall knows: Codex keeps the part before
+    a fork in the thread forked from, and goodall copies only threads with a
+    record inside a work block. Whether that thread was ever copied, or was
+    copied and deleted since, is not said.
+    """
+    if fork_count == 1:
+        what_happened = (
+            "A Codex thread in this work block was forked from another thread, "
+            "and the part before the fork is not in the timeline."
+        )
+    else:
+        what_happened = (
+            f"{fork_count} Codex threads in this work block were forked from other threads, "
+            "and the parts before the forks are not in the timeline."
+        )
+    return Failure(
+        kind="forked_thread_start_not_in_timeline",
+        what_happened=what_happened,
+        why=(
+            "Codex writes only what happens after a fork to the forked thread's file. "
+            "Goodall copies a Codex thread only when it has a record inside a work block."
+        ),
+        what_to_do_next=(
+            "If the part before the fork matters to this work, say what it held in a note with "
+            f"`{ANNOTATE_COMMAND}`, so the record shows it."
+        ),
+    )
 
 
 def antigravity_warning(time_in_front: timedelta | None, conversation_count: int) -> Failure:
@@ -196,32 +247,6 @@ def has_entry_from(entries: list[TimelineEntry], captured_from: CapturedFrom) ->
         if entry.source == captured_from.source and entry.source_application in captured_from.source_applications:
             return True
     return False
-
-
-def describe_time(duration: timedelta) -> str:
-    """A length of time for a warning sentence: `24 minutes`, `1 hour and 5 minutes`.
-
-    The units are written out because the warning is a sentence. The owner,
-    2026-12-16: in sentences, write out "minutes" and "hours", and keep
-    abbreviations such as "24 min" for labels, like a timeline row. Seconds
-    are dropped: anything under a minute is `under a minute`.
-    """
-    if duration < timedelta(minutes=1):
-        return "under a minute"
-    total_minutes = int(duration.total_seconds() // 60)
-    hours, minutes = divmod(total_minutes, 60)
-    if hours == 0:
-        return counted(minutes, "minute")
-    if minutes == 0:
-        return counted(hours, "hour")
-    return f"{counted(hours, 'hour')} and {counted(minutes, 'minute')}"
-
-
-def counted(count: int, unit: str) -> str:
-    """A count with its unit, made plural unless the count is one: `1 hour`, `5 minutes`."""
-    if count == 1:
-        return f"1 {unit}"
-    return f"{count} {unit}s"
 
 
 def capitalized(text: str) -> str:

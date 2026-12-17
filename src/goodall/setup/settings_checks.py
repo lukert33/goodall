@@ -55,11 +55,18 @@ ACTIVITYWATCH_SETTINGS_RECORDED = "settings.activitywatch_settings_recorded"
 
 # The command that asks Spotlight for the files it knows inside a folder. It
 # is named by its full path so a program called `mdfind` placed earlier on
-# the PATH cannot answer for it. The query matches every file name, so any
-# printed line means Spotlight has indexed something there. The folder is
-# added by `spotlight_command`.
+# the PATH cannot answer for it. The query matches every item's display
+# name, so any printed line means Spotlight has indexed something there. The
+# folder is added by `spotlight_command`.
+#
+# Trap: the query must be one only Spotlight's index answers. A query on
+# `kMDItemFSName` is answered from the folder itself when the folder is not
+# indexed, so it listed every file in a correct `.noindex` folder and found
+# nothing in an indexed one: the check warned exactly when it should have
+# passed (goodall-5300, measured on macOS 26.6.2 and written up in
+# docs/setup/spotlight-exclusion-findings.md).
 MDFIND = "/usr/bin/mdfind"
-SPOTLIGHT_QUERY = "kMDItemFSName == '*'"
+SPOTLIGHT_QUERY = "kMDItemDisplayName == '*'"
 SPOTLIGHT_TIMEOUT_SECONDS = 10.0
 NO_INDEX_SUFFIX = ".noindex"
 

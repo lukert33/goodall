@@ -438,3 +438,41 @@ def test_a_line_another_session_wrote_is_given_when_read_as_that_sessions_own(tm
 
     assert [part.line_number for part in as_the_childs] == [8]
     assert [part.line_number for part in as_the_parents] == [1, 7]
+
+
+FORKED_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f71"
+
+
+def write_forked_codex_thread(codex_folder: Path) -> Path:
+    """A made-up thread made with `codex fork` from CODEX_THREAD: its file holds only what came after the fork."""
+    rollout = codex_folder / "sessions" / "2026" / "11" / "16" / f"rollout-2026-11-16T09-40-00-{FORKED_THREAD}.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_bytes((FIXTURES / "codex_rollouts" / "forked_thread.jsonl").read_bytes())
+    return rollout
+
+
+def test_a_codex_thread_forked_from_another_says_its_words_begin_at_the_fork(tmp_path: Path) -> None:
+    codex_folder = tmp_path / "codex"
+    # The thread it was forked from is in the same folder, but these words are one thread's only.
+    write_codex_thread(codex_folder)
+    write_forked_codex_thread(codex_folder)
+    before = fingerprint(codex_folder)
+
+    words = session_words.words_of_codex_thread(codex_folder, FORKED_THREAD)
+
+    assert words.problems == []
+    assert words.begins_at_fork is True
+    assert words.rules_version == 3
+    assert turns_of(words) == [
+        ("prompt", "Fixture prompt after the fork: say goodbye.", None),
+        ("reply", "Fixture answer after the fork.", None),
+    ]
+    assert fingerprint(codex_folder) == before
+
+
+def test_a_codex_thread_that_is_not_a_fork_does_not_say_it_begins_at_one(tmp_path: Path) -> None:
+    write_codex_thread(tmp_path / "codex")
+
+    words = session_words.words_of_codex_thread(tmp_path / "codex", CODEX_THREAD)
+
+    assert words.begins_at_fork is False

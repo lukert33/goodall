@@ -1038,3 +1038,113 @@ def test_the_menu_has_no_hooks_off_line_when_goodall_gives_none(driver: Path) ->
     [rendering] = run_driver(driver, [answered(RECORDING)])
 
     assert row_titles(rendering)[:2] == ["Recording research since 09:30", ""]
+
+
+# ---------------------------------------------------------------------------
+# The update item (goodall-oxkk.6)
+# ---------------------------------------------------------------------------
+
+
+def with_update(output: str, install: str = "home_folder", enabled: bool = True) -> str:
+    """`output` with goodall saying that version 0.2.0 is out, as `goodall icon-state --json` words it."""
+    document = json.loads(output)
+    label = "Update goodall to 0.2.0" if install == "home_folder" else "Update available…"
+    document["update"] = {"newest_version": "0.2.0", "install": install, "label": label}
+    document["enabled"]["update"] = enabled
+    return json.dumps(document)
+
+
+def test_there_is_no_update_item_while_goodall_says_no_newer_version_exists(driver: Path) -> None:
+    [rendering] = run_driver(driver, [answered(NOT_RECORDING)])
+
+    assert "Update goodall to 0.2.0" not in row_titles(rendering)
+    assert "Update available…" not in row_titles(rendering)
+
+
+def test_the_update_item_sits_between_settings_and_quit_with_no_separator_of_its_own(driver: Path) -> None:
+    [rendering] = run_driver(driver, [answered(with_update(NOT_RECORDING))])
+
+    titles = row_titles(rendering)
+    assert titles[-3:] == ["Settings…", "Update goodall to 0.2.0", "Quit goodall"]
+    assert titles.count("") == 2
+    assert row(rendering, "Update goodall to 0.2.0")["enabled"] is True
+    assert row(rendering, "Update goodall to 0.2.0")["arguments"] == ["update"]
+
+
+def test_the_every_account_item_opens_a_page_and_stays_enabled_while_recording(driver: Path) -> None:
+    [rendering] = run_driver(driver, [answered(with_update(RECORDING, install="every_account"))])
+
+    item = row(rendering, "Update available…")
+    assert item["enabled"] is True
+    assert item["arguments"] == ["update", "--page"]
+
+
+def test_the_home_folder_item_is_gray_while_recording_and_works_while_paused(driver: Path) -> None:
+    [recording, paused] = run_driver(
+        driver,
+        [
+            answered(with_update(RECORDING, enabled=False)),
+            answered(with_update(PAUSED, enabled=True)),
+        ],
+    )
+
+    assert row(recording, "Update goodall to 0.2.0")["enabled"] is False
+    assert row(paused, "Update goodall to 0.2.0")["enabled"] is True
+
+
+def test_choosing_the_update_item_says_updating_and_grays_every_item(driver: Path) -> None:
+    [_, chosen_rendering] = run_driver(
+        driver, [answered(with_update(NOT_RECORDING)), chosen("Update goodall to 0.2.0")]
+    )
+
+    assert row_titles(chosen_rendering)[0] == "Updating goodall…"
+    assert enabled_titles(chosen_rendering) == []
+
+
+def test_an_update_that_worked_leaves_no_message_and_the_item_goes_when_goodall_no_longer_offers_it(
+    driver: Path,
+) -> None:
+    renderings = run_driver(
+        driver,
+        [
+            answered(with_update(NOT_RECORDING)),
+            chosen("Update goodall to 0.2.0"),
+            finished(0),
+            answered(NOT_RECORDING),
+        ],
+    )
+
+    after = renderings[-1]
+    assert after["failure_mark"] is False
+    assert "Update goodall to 0.2.0" not in row_titles(after)
+    assert row_titles(after)[0] == "Not recording"
+    assert row_titles(after)[1] == ""
+
+
+def test_an_update_that_did_not_work_shows_the_failure_lines_and_keeps_the_item(driver: Path) -> None:
+    renderings = run_driver(
+        driver,
+        [
+            answered(with_update(NOT_RECORDING)),
+            chosen("Update goodall to 0.2.0"),
+            finished(1),
+            answered(with_update(NOT_RECORDING)),
+        ],
+    )
+
+    after = renderings[-1]
+    assert after["failure_mark"] is True
+    assert row_titles(after)[:3] == [
+        "Not recording",
+        '"Update goodall to 0.2.0" did not work.',
+        f"Details are in {LOG_PATH_FOR_PEOPLE}",
+    ]
+    assert row(after, "Update goodall to 0.2.0")["enabled"] is True
+
+
+def test_choosing_the_every_account_item_says_it_is_opening_the_page(driver: Path) -> None:
+    [_, chosen_rendering] = run_driver(
+        driver, [answered(with_update(NOT_RECORDING, install="every_account")), chosen("Update available…")]
+    )
+
+    assert row_titles(chosen_rendering)[0] == "Opening the update page…"

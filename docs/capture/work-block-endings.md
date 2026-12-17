@@ -46,8 +46,9 @@ Goodall closes a work block on your behalf in one situation only.
    its own job, that command notices the idle block and closes it.
    `goodall check-time-limit` is made for the menu bar icon to run every
    minute, so that a block is closed within a minute of reaching the idle
-   limit. Not built yet: the menu bar icon running it (goodall-cbdy); until
-   then, a block is closed when one of these commands next runs.
+   limit. The menu bar icon does run it every minute while it is running
+   and goodall is set up; without it, a block is closed when one of these
+   commands next runs.
 
 The block is recorded as ending at its **last heartbeat**, not at the moment
 you ran the command. A block you forgot at 5 pm and found the next morning is
@@ -60,14 +61,14 @@ but the menu bar icon that runs it shows nobody what it prints):
 
 > Your work block on research, started Mon 16 Nov 2026, 14:05 GMT, was left
 > running: nobody ran goodall stop, and nothing happened in it for more than
-> 3 h. Goodall closed it at its last heartbeat, Mon 16 Nov 2026, 17:02 GMT,
+> 3 hours. Goodall closed it at its last heartbeat, Mon 16 Nov 2026, 17:02 GMT,
 > so the time after that is not counted as work.
 
 And a notification appears, because the command may have been run by the
 menu bar icon or a script, where nobody reads what it prints:
 
 > **Recording stopped**
-> On research. Nothing happened for more than 3 h, so goodall stopped
+> On research. Nothing happened for more than 3 hours, so goodall stopped
 > recording at the last activity, Mon 16 Nov 2026, 17:02 GMT.
 
 A work block closed because its marker could not be read (the `abnormal`
@@ -98,7 +99,7 @@ the workstream, and why:
 | A script or schedule ran `goodall start --background script` | Recording started. On research, started by a script or schedule. |
 | You signed out, and recording stopped | Recording stopped. On research, because you signed out. |
 | A script or schedule ran `goodall stop --background script` (or `goodall pause --background script`) | Recording stopped. On research, stopped (or paused) by a script or schedule. |
-| Goodall closed a work block left idle | Recording stopped. On research. Nothing happened for more than 3 h, so goodall stopped recording at the last activity, … |
+| Goodall closed a work block left idle | Recording stopped. On research. Nothing happened for more than 3 hours, so goodall stopped recording at the last activity, … |
 | Goodall closed a work block whose marker it could not read | Recording stopped. On research. goodall could not read what it was recording, so it stopped. … |
 
 Nothing starts a work block at sign-in or stops one at sign-out yet; the
@@ -153,12 +154,13 @@ nothing.
 
 ## What goodall does not do
 
-- **Nothing runs on a timer yet.** If you never run a goodall command
-  again, an idle block is never closed and its record is never written.
-  Run `goodall status` when you come back to a machine. Goodall starts no
-  background process of its own for this: `goodall check-time-limit` is
-  for the menu bar icon to run every minute, which it does not do yet
-  (goodall-cbdy).
+- **Without the menu bar icon, nothing runs on a timer.** The icon runs
+  `goodall check-time-limit` every minute, so an idle block is closed
+  within about a minute of reaching the idle limit, or, after the Mac has
+  slept, within a minute of waking. Goodall starts no background process
+  of its own: if the icon is not running and you never run a goodall
+  command again, an idle block is never closed and its record is never
+  written. Run `goodall status` when you come back to a machine.
 - **An idle block cannot be picked up again.** Once a block has been idle
   for more than three hours, sending a prompt does not revive it. Claude Code
   refuses the prompt and tells you to run `goodall start`, which closes the
@@ -289,7 +291,7 @@ eval account the prompt gate closes. The next `goodall start`, `stop`,
 end state `timed_out`, says so, and shows a notification:
 
 > **Recording stopped**
-> On research. The work block reached its time limit of 2 h, so goodall
+> On research. The work block reached its time limit of 2 hours, so goodall
 > stopped recording at Mon 16 Nov 2026, 11:30 GMT. Start a new work block
 > to keep recording.
 
@@ -301,7 +303,7 @@ work.
 deadline is five minutes away or less:
 
 > **Recording stops soon**
-> On research. The work block reaches its time limit of 2 h at Mon 16 Nov
+> On research. The work block reaches its time limit of 2 hours at Mon 16 Nov
 > 2026, 11:30 GMT, and goodall stops recording then. To keep recording
 > past it, choose Keep recording, or run goodall keep-recording.
 
@@ -313,7 +315,7 @@ tried again.
 ### Keeping recording past the time limit
 
 `goodall keep-recording`, run before the deadline, adds the time limit
-again: a two-hour block kept at 1 h 55 min now stops at four hours. Run it
+again: a two-hour block kept at 1 hour and 55 minutes now stops at four hours. Run it
 as often as you like. Each time is one line in
 `work-blocks/time-limit-extensions/<work block id>.jsonl` in the log
 directory, and the work block's record lists every one

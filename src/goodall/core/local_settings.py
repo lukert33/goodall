@@ -100,6 +100,17 @@ room for the warning a few minutes before. `LocalSettings.time_limit_minutes`
 gives the limit to use. It lives here because it is about one account
 (ADR 0009).
 
+One more is optional: `check_for_updates`, true or false, which says
+whether `goodall update --check` may ask GitHub for goodall's newest
+version (goodall-oxkk.5). Left out, it means true: the owner chose a daily
+check, on by default. `check_for_updates = false` turns it off, for a Mac
+that is locked down or offline, and then the daily LaunchAgent still runs
+but asks nothing and writes nothing. Unlike every other setting, it is also
+read by `read_check_for_updates`, which never fails: with no settings file
+the check is on, because nobody has turned it off, and with a file goodall
+cannot read or parse it is off, because the person may have tried to. It
+lives here because it is about one account (ADR 0009).
+
 The file's shape is provisional by the owner's instruction (goodall-xes.8);
 `schema_version` is there so it can change.
 """
@@ -156,6 +167,7 @@ KNOWN_SETTING_NAMES = [
     "start_at_sign_in",
     "remote_model",
     "work_block_time_limit_minutes",
+    "check_for_updates",
 ]
 
 # A work block's time limit when local settings do not give one: two hours
@@ -248,7 +260,7 @@ class LocalSettings:
     does not have them; whether the eval needs them is for goodall.core.eval_config
     to say. The device_id is always lowercase. `account_mode` is one of
     ACCOUNT_MODES, and is DEDICATED_ACCOUNT_MODE when the file does not say.
-    `start_at_sign_in` is True when the file does not say. `remote_model`
+    `start_at_sign_in` and `check_for_updates` are True when the file does not say. `remote_model`
     is None when the file does not say, which means use of a remote model
     provider is off. `work_block_time_limit_minutes` is the value as written,
     None when the file does not say; `time_limit_minutes()` is the limit to use.
@@ -267,6 +279,7 @@ class LocalSettings:
     start_at_sign_in: bool = True
     remote_model: str | None = None
     work_block_time_limit_minutes: int | None = None
+    check_for_updates: bool = True
 
     def time_limit_minutes(self) -> int | None:
         """The time limit a work block started now gets, in minutes, or None for no limit."""
@@ -452,6 +465,7 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
     start_at_sign_in = read_start_at_sign_in(settings_file, settings_table, problems)
     remote_model = read_remote_model(settings_file, settings_table, problems)
     work_block_time_limit_minutes = read_work_block_time_limit(settings_file, settings_table, problems)
+    check_for_updates = read_check_for_updates_setting(settings_file, settings_table, problems)
 
     if problems:
         return problems
@@ -471,6 +485,7 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
         start_at_sign_in=start_at_sign_in,
         remote_model=remote_model,
         work_block_time_limit_minutes=work_block_time_limit_minutes,
+        check_for_updates=check_for_updates,
     )
 
 
@@ -567,6 +582,94 @@ def read_start_at_sign_in(settings_file: Path, settings_table: dict[str, object]
         )
         return True
     return value
+
+
+def read_check_for_updates_setting(
+    settings_file: Path, settings_table: dict[str, object], problems: list[Failure]
+) -> bool:
+    """Whether goodall may look for a newer version: True when the file does not say, or when a problem was recorded."""
+    if "check_for_updates" not in settings_table:
+        return True
+    value = settings_table["check_for_updates"]
+    if not isinstance(value, bool):
+        problems.append(
+            value_invalid_failure(
+                settings_file,
+                "check_for_updates",
+                CHECK_FOR_UPDATES_MUST_BE,
+                "check_for_updates = false",
+            )
+        )
+        return True
+    return value
+
+
+# What `check_for_updates` may be, said the same way by the settings check and by `goodall update --check`.
+CHECK_FOR_UPDATES_MUST_BE = (
+    "must be true, to let goodall look once a day for a newer version, or false, to never look, without quotes"
+)
+
+
+@dataclass
+class CheckForUpdatesSetting:
+    """What local settings say about the daily update check, read by `read_check_for_updates`.
+
+    `turned_on` says whether `goodall update --check` may ask GitHub.
+    `problem` is None when goodall could read the setting, and otherwise
+    says, in a sentence a person can act on, why it could not; the check is
+    then off.
+    """
+
+    turned_on: bool
+    problem: str | None = None
+
+
+def read_check_for_updates() -> CheckForUpdatesSetting:
+    """Whether `goodall update --check` may ask for goodall's newest version, read without failing.
+
+    On when there is no settings file, or a file that parses and has no
+    `check_for_updates` line: then nobody has turned the check off. Off when
+    the line says false. Also off, with a `problem`, when goodall cannot
+    tell: the file exists but cannot be read or parsed, or the line holds
+    something other than true or false. A person who wrote
+    `check_for_updates = off` meant to turn the check off, and goodall
+    promises that they can, so not knowing must ask nothing.
+
+    Trap: this does not use `read_local_settings`, which refuses a file
+    with any problem at all, so a mistake in another setting that still
+    parses, such as an unknown `schema_version`, would turn the check off.
+    """
+    try:
+        settings_file = find_local_settings_location().settings_file
+    except RelativeConfigDirectoryError as error:
+        return CheckForUpdatesSetting(turned_on=False, problem=f"{error}, so goodall cannot find your local settings.")
+    try:
+        settings_bytes = settings_file.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        # No settings file, or no settings folder (a file stands where it should be): nobody turned the check off.
+        return CheckForUpdatesSetting(turned_on=True)
+    except OSError as error:
+        return CheckForUpdatesSetting(
+            turned_on=False, problem=f"Goodall could not read {settings_file}: {error.strerror}."
+        )
+    try:
+        settings_table = tomllib.loads(settings_bytes.decode("utf-8"))
+    except UnicodeDecodeError:
+        return CheckForUpdatesSetting(turned_on=False, problem=f"{settings_file} is not UTF-8 text.")
+    except tomllib.TOMLDecodeError as error:
+        return CheckForUpdatesSetting(
+            turned_on=False,
+            problem=f"{settings_file} is not valid TOML: {toml_error_as_shown(str(error))}.",
+        )
+    if "check_for_updates" not in settings_table:
+        return CheckForUpdatesSetting(turned_on=True)
+    value = settings_table["check_for_updates"]
+    if not isinstance(value, bool):
+        return CheckForUpdatesSetting(
+            turned_on=False,
+            problem=f"check_for_updates in {settings_file} is not true or false. It {CHECK_FOR_UPDATES_MUST_BE}.",
+        )
+    return CheckForUpdatesSetting(turned_on=value)
 
 
 def read_remote_model(settings_file: Path, settings_table: dict[str, object], problems: list[Failure]) -> str | None:

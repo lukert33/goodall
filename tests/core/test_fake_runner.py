@@ -73,7 +73,7 @@ def test_a_command_can_be_scripted_as_missing_or_as_never_finishing() -> None:
     assert not_found.problem == "`gh` was not found"
     # Reported at once, as the real runner would after the command's own timeout.
     assert timed_out.outcome == CommandOutcome.TIMED_OUT
-    assert timed_out.problem == "`/usr/bin/id -Gn` timed out after 3 s"
+    assert timed_out.problem == "`/usr/bin/id -Gn` timed out after 3 seconds"
 
 
 def test_git_runs_for_real_so_tests_verify_gits_actual_behavior(tmp_path: Path) -> None:

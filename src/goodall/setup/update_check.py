@@ -15,13 +15,18 @@ need only the file's shape, not this code:
 Decisions a reader would otherwise reverse-engineer:
 
 - **No account, no prompt.** The request goes to goodall's public HTTPS address with `git ls-remote --tags`, with
-  git's terminal prompt off, credential helpers emptied and a short timeout. It does not use the clone's own origin
-  address: that may be an SSH address, which needs a key.
+  git's terminal prompt off, credential helpers emptied, `HOME` pointed at an empty folder so no `~/.netrc` login
+  can be sent, and a short timeout. It does not use the clone's own origin address: that may be an SSH address,
+  which needs a key.
 - **Only goodall's own repository is asked.** When the clone's origin names another repository (a fork) or the clone
   cannot be found, no request is made and the report says so. Nothing is written then: the file only ever holds an
   answer about goodall's own releases.
 - **Offline is not an error a person must act on.** A failed or timed out request exits 0, says the check could not
   be made, and leaves the last answer in the file untouched and shows it.
+- **A person can turn it off.** `check_for_updates = false` in local settings (goodall.core.local_settings) makes
+  this command ask nothing, write nothing and exit 0, by hand or from the LaunchAgent, which stays in place so
+  turning the check off or on again never rewrites it. Settings goodall cannot read or parse, or a value that is
+  neither true nor false, also ask nothing and say why: the person may have tried to turn the check off.
 - **Never called from a hook.** The hook path makes no network call and must stay fast.
 - **Newest tag means highest version number**, as in `goodall update`: `v0.10.0` is newer than `v0.9.0`.
 """
@@ -33,7 +38,11 @@ from datetime import datetime
 from pathlib import Path
 
 from goodall.core import exit_codes
-from goodall.core.local_settings import RelativeConfigDirectoryError, find_local_settings_location
+from goodall.core.local_settings import (
+    RelativeConfigDirectoryError,
+    find_local_settings_location,
+    read_check_for_updates,
+)
 from goodall.core.runner import Command, Runner
 from goodall.core.terminal import Failure, Terminal
 
@@ -142,6 +151,10 @@ def ask_for_tags(runner: Runner) -> str | None:
     credential. So the user and system settings are switched off, and the request runs in `/`, outside any
     repository, so a repository's own settings cannot rewrite it either. Cost: a person who reaches the internet only
     through a proxy set in their git settings gets the quiet "could not look" answer.
+
+    Trap: emptying the credential helpers is not enough. git's HTTP layer also reads `$HOME/.netrc`, and sends a
+    matching login when a server answers 401 (goodall-ebe3, seen against a local server). So `HOME` points at
+    `/var/empty`, the empty folder macOS keeps for this, where no `.netrc` can be.
     """
     result = runner.run(
         Command(
@@ -161,6 +174,7 @@ def ask_for_tags(runner: Runner) -> str | None:
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_CONFIG_GLOBAL": "/dev/null",
                 "GIT_CONFIG_NOSYSTEM": "1",
+                "HOME": "/var/empty",
             },
             working_directory=Path("/"),
         )
@@ -172,6 +186,11 @@ def run_check(
     terminal: Terminal, runner: Runner, clone: Path | None, installed: str, now: datetime, as_json: bool
 ) -> int:
     """Run `goodall update --check` and return its exit code, always success."""
+    setting = read_check_for_updates()
+    if setting.problem is not None:
+        return show_settings_unreadable(terminal, installed, as_json, setting.problem)
+    if not setting.turned_on:
+        return show_turned_off(terminal, installed, as_json)
     if clone is None or not OWN_REPOSITORY_PATTERN.match(origin_address(runner, clone)):
         return show_not_asked(terminal, installed, as_json)
     listing = ask_for_tags(runner)
@@ -208,6 +227,43 @@ def answer_not_kept_warning() -> Failure:
         what_happened="Goodall could not save this answer in a file, so the menu bar will not show it.",
         why="The folder that holds goodall's local settings could not be written.",
         what_to_do_next="Check that you can write to that folder (GOODALL_CONFIG_DIR, normally ~/.config/goodall).",
+    )
+
+
+def show_turned_off(terminal: Terminal, installed: str, as_json: bool) -> int:
+    """Local settings say check_for_updates = false: nothing is asked."""
+    if as_json:
+        terminal.write_json({"outcome": "turned_off", "installed_version": installed})
+        return exit_codes.SUCCESS
+    terminal.show_paragraph(
+        "Goodall did not look for a newer version, because your local settings turn it off "
+        "(check_for_updates = false). To look, change that line to check_for_updates = true."
+    )
+    return exit_codes.SUCCESS
+
+
+def show_settings_unreadable(terminal: Terminal, installed: str, as_json: bool, problem: str) -> int:
+    """Goodall cannot tell whether local settings turn the check off, so nothing is asked, and it says why."""
+    failure = settings_unreadable_failure(problem)
+    if as_json:
+        terminal.write_json(
+            {"outcome": "settings_unreadable", "installed_version": installed, "failures": [failure.as_json()]}
+        )
+        return exit_codes.SUCCESS
+    terminal.show_warnings([failure])
+    return exit_codes.SUCCESS
+
+
+def settings_unreadable_failure(problem: str) -> Failure:
+    """The check asked nothing because goodall cannot read whether local settings turn it off."""
+    return Failure(
+        kind="update_check_settings_unreadable",
+        what_happened=f"Goodall did not look for a newer version. {problem}",
+        why="Your local settings may turn the check off, so goodall asks nothing until it can read them.",
+        what_to_do_next=(
+            "Fix your local settings: goodall doctor says what is wrong in them. The line that turns the check off "
+            "is check_for_updates = false, and check_for_updates = true turns it on."
+        ),
     )
 
 
