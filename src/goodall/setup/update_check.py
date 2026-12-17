@@ -15,8 +15,9 @@ need only the file's shape, not this code:
 Decisions a reader would otherwise reverse-engineer:
 
 - **No account, no prompt.** The request goes to goodall's public HTTPS address with `git ls-remote --tags`, with
-  git's terminal prompt off, credential helpers emptied and a short timeout. It does not use the clone's own origin
-  address: that may be an SSH address, which needs a key.
+  git's terminal prompt off, credential helpers emptied, `HOME` pointed at an empty folder so no `~/.netrc` login
+  can be sent, and a short timeout. It does not use the clone's own origin address: that may be an SSH address,
+  which needs a key.
 - **Only goodall's own repository is asked.** When the clone's origin names another repository (a fork) or the clone
   cannot be found, no request is made and the report says so. Nothing is written then: the file only ever holds an
   answer about goodall's own releases.
@@ -142,6 +143,10 @@ def ask_for_tags(runner: Runner) -> str | None:
     credential. So the user and system settings are switched off, and the request runs in `/`, outside any
     repository, so a repository's own settings cannot rewrite it either. Cost: a person who reaches the internet only
     through a proxy set in their git settings gets the quiet "could not look" answer.
+
+    Trap: emptying the credential helpers is not enough. git's HTTP layer also reads `$HOME/.netrc`, and sends a
+    matching login when a server answers 401 (goodall-ebe3, seen against a local server). So `HOME` points at
+    `/var/empty`, the empty folder macOS keeps for this, where no `.netrc` can be.
     """
     result = runner.run(
         Command(
@@ -161,6 +166,7 @@ def ask_for_tags(runner: Runner) -> str | None:
                 "GIT_TERMINAL_PROMPT": "0",
                 "GIT_CONFIG_GLOBAL": "/dev/null",
                 "GIT_CONFIG_NOSYSTEM": "1",
+                "HOME": "/var/empty",
             },
             working_directory=Path("/"),
         )
