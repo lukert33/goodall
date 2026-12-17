@@ -74,15 +74,14 @@ results that do not come from this index (recent items, suggestions), so a
 person's own search was not checked; `mdfind` with an index-only query
 reflects what the index holds.
 
-## Recommendation (for the owner to approve)
+## What changed
 
-1. Keep ADR 0019's `.noindex` name; onboarding needs no new mechanism.
-2. Change the doctor check's query to one that only the index answers, such
-   as `kMDItemDisplayName == '*'`, and add a test that it is not
-   `kMDItemFSName`. With today's query the check warns on every correctly
-   named log directory that holds a file, and passes a folder Spotlight has
-   indexed.
-3. Once that lands, drop "Not yet confirmed" from the Spotlight item in
-   [setup-by-hand.md](setup-by-hand.md), and tell the owner that the
-   warning seen in the first real eval account was a false alarm. The words a
-   person sees wait for the owner.
+1. ADR 0019's `.noindex` name stays. Onboarding needs no new mechanism.
+2. The doctor check now asks `kMDItemDisplayName == '*'`, which only the
+   index answers, and a test holds that it never asks about
+   `kMDItemFSName`. With the old query the check warned about every
+   correctly named log directory that held a file, and passed a folder
+   Spotlight had indexed. So the warning seen in the first real eval account
+   was a false alarm.
+3. The Spotlight item in [setup-by-hand.md](setup-by-hand.md) no longer says
+   the name is unconfirmed. No words goodall shows a person changed.
