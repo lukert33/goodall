@@ -154,6 +154,19 @@ def test_a_work_block_keeps_its_account_mode_and_one_recorded_before_goodall_wro
     assert [block.account_mode for block in found] == ["mixed", "dedicated"]
 
 
+def test_an_account_mode_off_its_list_is_left_empty_and_never_guessed(record_repo: Path, log_directory: Path) -> None:
+    # Reading a record does not check value lists, so a hand-edited file can
+    # say anything. Its words never reach the timeline, and calling it
+    # dedicated would claim what the record does not say.
+    recorded = dataclasses.replace(ended_work_block(NINE, 30), account_mode="mixed")
+    path = record_repo / write_record(record_repo, recorded)
+    path.write_text(path.read_text().replace('"mixed"', '"SYNTHETIC my own Mac"'))
+
+    [found] = timeline_records.ended_work_blocks(record_repo, log_directory, [])
+
+    assert found.account_mode is None
+
+
 def test_with_an_empty_record_repo_there_is_nothing_and_no_problem(record_repo: Path, log_directory: Path) -> None:
     problems: list[str] = []
 

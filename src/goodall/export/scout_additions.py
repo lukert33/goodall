@@ -99,9 +99,9 @@ from goodall.attribution.human_activity import (
     merge_repeated_interruptions,
 )
 from goodall.attribution.session_words import PERSONS_PROMPT_KINDS, SLASH_COMMAND
+from goodall.attribution.timeline_records import account_mode_of
 from goodall.capture import records
 from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
-from goodall.core.local_settings import DEDICATED_ACCOUNT_MODE
 from goodall.core.terminal import Failure
 from goodall.export.analysis_layer_reading import AnalysisLayersReading, read_analysis_layers
 from goodall.export.scout_given_words import NotedLines, noted_transcripts
@@ -557,7 +557,9 @@ def session_additions(
         work_block_ids.append(work_block.id)
         add_once(session_workstreams, workstreams[work_block.id])
         add_once(contributor_ids, work_block.contributor_id)
-        add_once(account_modes, account_mode_of(work_block))
+        account_mode = account_mode_of(work_block)
+        if account_mode is not None:
+            add_once(account_modes, account_mode)
 
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
@@ -608,17 +610,16 @@ def work_block_metadata(
     }
 
 
-def account_mode_of(work_block: records.WorkBlockRecord) -> str:
-    """The account mode a work block was recorded in (ADR 0021): `dedicated` or `mixed`.
+def known_account_modes(work_block: records.WorkBlockRecord) -> list[str]:
+    """The work block's account mode as a list of one, or none when its record holds a value off the list.
 
-    A record written before goodall recorded the account mode was recorded
-    in a dedicated eval account, since there was no other kind then. The
-    record itself is left as it was: its event's data still shows what the
-    file says.
+    The record itself is left as it was: its event's data still shows what
+    the file says.
     """
-    if work_block.account_mode is None:
-        return DEDICATED_ACCOUNT_MODE
-    return work_block.account_mode
+    account_mode = account_mode_of(work_block)
+    if account_mode is None:
+        return []
+    return [account_mode]
 
 
 def version_metadata(versions: dict[str, str]) -> dict[str, Any]:
@@ -813,7 +814,7 @@ def work_block_transcript(
         "goodall_claude_session_id": None,
     }
     metadata.update(
-        work_block_metadata([work_block.id], [workstream], [work_block.contributor_id], [account_mode_of(work_block)])
+        work_block_metadata([work_block.id], [workstream], [work_block.contributor_id], known_account_modes(work_block))
     )
     metadata.update(
         {

@@ -69,7 +69,7 @@ from goodall.attribution.timeline_entries import (
     listed_purpose,
 )
 from goodall.capture import goodall_started_sessions, records, work_blocks
-from goodall.core.local_settings import DEDICATED_ACCOUNT_MODE
+from goodall.core.local_settings import ACCOUNT_MODES, DEDICATED_ACCOUNT_MODE
 
 
 def read_record_files[RecordType](
@@ -210,11 +210,26 @@ def ended_work_blocks(record_repo: Path, log_directory: Path, problems: list[str
             continue
         record_ids.add(record.id)
         end_state = record.end_state if record.end_state in records.END_STATES else None
-        # A record written before goodall recorded the account mode was
-        # recorded in a dedicated eval account: there was no other kind.
-        account_mode = record.account_mode if record.account_mode is not None else DEDICATED_ACCOUNT_MODE
+        account_mode = account_mode_of(record)
         found.append(TimelineWorkBlock(record.started_at, record.ended_at, end_state, account_mode, raw_record))
     return sorted(found, key=lambda work_block: (work_block.started_at, str(work_block.raw_record.path)))
+
+
+def account_mode_of(work_block: records.WorkBlockRecord) -> str | None:
+    """The account mode a work block was recorded in (ADR 0021): `dedicated`, `mixed`, or None when unknown.
+
+    The timeline and the Scout export (goodall.export.scout_additions) both
+    ask here, so they cannot disagree. A record written before goodall
+    recorded the account mode was recorded in a dedicated eval account,
+    since there was no other kind then. Reading a record does not check
+    value lists, so a hand-edited file can hold any text: that is None,
+    never a guess, and its words go nowhere.
+    """
+    if work_block.account_mode is None:
+        return DEDICATED_ACCOUNT_MODE
+    if work_block.account_mode in ACCOUNT_MODES:
+        return work_block.account_mode
+    return None
 
 
 def entries_from_goodall_started_sessions(

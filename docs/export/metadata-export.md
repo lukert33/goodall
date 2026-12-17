@@ -359,15 +359,17 @@ are.
    recorded in (ADR 0021), so a reader can tell a work block recorded in a
    person's own account from one recorded in an eval account used for
    nothing else. A work block recorded before goodall wrote the account
-   mode is `dedicated`, since every eval account was dedicated then.
+   mode is `dedicated`, since every eval account was dedicated then, and
+   one whose record holds any other value (only a hand-edited file can)
+   is `null`.
 6. **Every value is checked again before anything is written.** Each
    listed column must hold a value from its list in
    `src/goodall/attribution/timeline_entries.py`, each id must be one the
    export gave, and `end_state` and `account_mode` must be on their
    lists. One value off its list refuses the whole export, and the
-   failure names the column, never the value. A note's or a mistake's `kind`, `actor` and `work_block` are
-   checked the same way; its `text` is the one value that is not from a
-   list, and it has passed redaction.
+   failure names the column, never the value. A note's or a mistake's
+   `kind`, `actor` and `work_block` are checked the same way; its `text`
+   is the one value that is not from a list, and it has passed redaction.
 
 ## What it cannot promise
 

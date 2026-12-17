@@ -159,6 +159,23 @@ def test_every_transcript_says_the_account_mode_its_work_blocks_were_recorded_in
     assert additions.outside_work_blocks.metadata["goodall_account_modes"] == []
 
 
+def test_an_account_mode_off_its_list_is_in_no_transcripts_metadata(tmp_path: Path) -> None:
+    record_repo = tmp_path / "records"
+    # Reading a record does not check value lists, so a hand-edited file can say anything.
+    recorded = records.build_work_block_record(
+        "ada-lovelace", "research", datetime(2026, 11, 16, 9, tzinfo=UTC), MACHINE, account_mode="mixed"
+    )
+    write_record(record_repo, recorded)
+    path = record_repo / records.relative_path_for(recorded)
+    path.write_text(path.read_text().replace('"mixed"', '"SYNTHETIC my own Mac"'))
+
+    additions = gather_additions(record_repo, tmp_path / "logs", "goodall-pilot")
+
+    [transcript] = additions.work_block_transcripts
+    assert transcript.metadata["goodall_account_mode"] is None
+    assert transcript.metadata["goodall_account_modes"] == []
+
+
 def test_a_work_block_fix_decides_the_workstream_the_export_shows(tmp_path: Path) -> None:
     record_repo = tmp_path / "records"
     block = records.build_work_block_record(

@@ -1157,7 +1157,7 @@ def released_problems(released: ReleasedTimeline) -> list[str]:
     for work_block in released.work_blocks:
         if work_block["end_state"] is not None and work_block["end_state"] not in END_STATES:
             problems.add("a work block's end_state is not on its list")
-        if work_block["account_mode"] not in ACCOUNT_MODES:
+        if work_block["account_mode"] is not None and work_block["account_mode"] not in ACCOUNT_MODES:
             problems.add("a work block's account_mode is not on its list")
     for recorded in released.notes_and_mistakes:
         if recorded["kind"] not in notes_and_mistakes.RECORDED_KINDS:

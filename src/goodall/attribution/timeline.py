@@ -134,7 +134,7 @@ CREATE TABLE work_blocks (
     started_at TEXT NOT NULL,
     ended_at TEXT NOT NULL,
     end_state TEXT,
-    account_mode TEXT NOT NULL,
+    account_mode TEXT,
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id)
 );
 CREATE TABLE entries (

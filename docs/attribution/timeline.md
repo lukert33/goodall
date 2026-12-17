@@ -315,7 +315,7 @@ one object, `address`, with all five keys: it pastes into
 | `id` | A number |
 | `started_at`, `ended_at` | Times |
 | `end_state` | `clean`, `abnormal` or `inferred` |
-| `account_mode` | New in schema version 9. `dedicated` or `mixed` (ADR 0021): whether the work block was recorded in an eval account used for nothing else or in a person's own account. A record written before goodall recorded it is `dedicated`, since every eval account was dedicated then |
+| `account_mode` | New in schema version 9. `dedicated` or `mixed` (ADR 0021): whether the work block was recorded in an eval account used for nothing else or in a person's own account. A record written before goodall recorded it is `dedicated`, since every eval account was dedicated then; a record holding any other value, which only a hand-edited file can, leaves it empty |
 | `raw_record_id` | The pointer to its record. The record's file name is the work block's id |
 
 **`entries`**: one row for each entry, numbered in time order.
