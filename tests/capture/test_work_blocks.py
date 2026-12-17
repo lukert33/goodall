@@ -1694,6 +1694,43 @@ def test_status_json_includes_the_warning_about_unreadable_hook_input(eval_accou
     assert warning["kind"] == "hook_input_unreadable"
 
 
+def test_a_start_and_stop_the_menu_bar_icon_ran_leave_the_hook_problems_for_status(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_goodall(eval_account, ["start"])
+    send_prompt_goodall_cannot_read(eval_account)
+    eval_account.clock.advance(timedelta(minutes=5))
+
+    # The menu bar icon drops what goodall prints, so nobody would read the report.
+    monkeypatch.setenv("GOODALL_RUN_BY", "menu-bar-icon")
+    run_goodall(eval_account, ["stop"])
+    eval_account.clock.advance(timedelta(minutes=5))
+    run_goodall(eval_account, ["start"])
+    monkeypatch.delenv("GOODALL_RUN_BY")
+
+    status = run_goodall(eval_account, ["status", "--json"])
+
+    [warning] = json.loads(status.standard_output)["warnings"]
+    assert warning["kind"] == "hook_input_unreadable"
+
+
+def test_a_background_start_pause_and_stop_leave_the_hook_problems_for_status(eval_account: EvalAccount) -> None:
+    run_goodall(eval_account, ["start"])
+    send_prompt_goodall_cannot_read(eval_account)
+    eval_account.clock.advance(timedelta(minutes=5))
+
+    run_goodall(eval_account, ["pause", "--background", "script"])
+    eval_account.clock.advance(timedelta(minutes=5))
+    run_goodall(eval_account, ["start", "--background", "script"])
+    eval_account.clock.advance(timedelta(minutes=5))
+    run_goodall(eval_account, ["stop", "--background", "sign-out"])
+
+    status = run_goodall(eval_account, ["status", "--json"])
+
+    [warning] = json.loads(status.standard_output)["warnings"]
+    assert warning["kind"] == "hook_input_unreadable"
+
+
 # ---------------------------------------------------------------------------
 # An unreachable log directory, and an end that was interrupted
 # ---------------------------------------------------------------------------
