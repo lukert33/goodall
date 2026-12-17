@@ -24,8 +24,9 @@ How a rollout record becomes entries:
    other record type (`session_meta`, `turn_context`, `token_usage_record`,
    `world_state`, `event_msg`, `inter_agent_communication_metadata`) is in
    no entry, and is not counted: they are bookkeeping. `session_meta` is
-   read for how the thread was started, and `turn_context` for the model
-   (rule 12).
+   read for how the thread was started, and gives an entry only for a fork
+   whose earlier part is not in the timeline (rule 13); `turn_context` is
+   read for the model (rule 12).
 3. A `response_item` gives, by its `payload.type`: a user message, one entry
    (the person's `typed_prompt`, a `sdk_prompt` whose actor is undecided, or
    an `entry` for injected context); an assistant message, one
@@ -81,6 +82,19 @@ How a rollout record becomes entries:
     a subagent's rollout a replayed `turn_context` (rule 11) is passed over
     and replayed entries have no model, so the subagent's model comes only
     from its own `turn_context` records.
+13. A thread made with `codex fork` (or `codex exec fork`) holds only what
+    happened after the fork: its own `session_meta` points back at the
+    thread it carries on from, in a `history_base` object, rather than
+    replaying it, as a subagent's does (rule 11). When that thread (its
+    `thread_id`, or the `forked_from_id` beside it) is not among the
+    threads this timeline reads, the `session_meta` line gives one entry,
+    `forked_from_thread_not_in_timeline` by `harness`, so a reader knows
+    the thread's first prompt and earlier turns are elsewhere. A
+    `history_base` that names no thread gives the entry too. Which threads
+    are read is the folder's, less those `thread_ids` leaves out: for an
+    eval, every thread copied in any work block. Positions stay line
+    numbers, so a fork's ordinals beginning partway through change no
+    event address.
 
 What is read and what is kept: the time, the type of each record and
 item, the roles, a tool's name and a turn's model (each kept only when
@@ -106,6 +120,7 @@ from goodall.attribution.timeline_entries import (
     IN_CODEX_HOME,
     IN_LOG_DIRECTORY,
     KIND_ENTRY,
+    KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE,
     KIND_MESSAGE_TEXT,
     KIND_THINKING,
     KIND_TOOL_CALL,
@@ -181,9 +196,14 @@ def entries_from_codex_folder(
         return gathered
     for note in notes:
         gathered.problems.append(f"The {files_described}, {note}.")
+    # The threads this timeline reads, which a fork's earlier part must be among (rule 13).
+    threads_read = set()
+    for thread_id in rollouts_by_thread:
+        if thread_ids is None or thread_id in thread_ids:
+            threads_read.add(thread_id)
     compressed_count = 0
     for thread_id, relative_paths in rollouts_by_thread.items():
-        if thread_ids is not None and thread_id not in thread_ids:
+        if thread_id not in threads_read:
             continue
         for relative_path in files_to_read(relative_paths):
             if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX) and not can_decompress:
@@ -191,7 +211,7 @@ def entries_from_codex_folder(
                 continue
             raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
             try:
-                gathered.add(entries_from_rollout(codex_folder / relative_path, raw_record))
+                gathered.add(entries_from_rollout(codex_folder / relative_path, raw_record, threads_read))
             except codex_family.CannotDecompressRollout:
                 # Its message names the file, and so the thread: say only what happened.
                 gathered.problems.append(
@@ -245,8 +265,13 @@ def files_to_read(relative_paths: list[Path]) -> list[Path]:
     return kept
 
 
-def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> SourceEntries:
+def entries_from_rollout(
+    rollout_file: Path, raw_record: RawRecordPointer, threads_read: Collection[str]
+) -> SourceEntries:
     """The entries from one rollout file, plain or compressed, each pointing at `raw_record`.
+
+    `threads_read` are the ids of every thread the timeline reads, which
+    decide whether a fork's earlier part is in it (rule 13).
 
     Raises OSError when it cannot be read, and its subclass
     codex_family.CannotDecompressRollout when it is compressed and cannot be
@@ -254,15 +279,20 @@ def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> So
     only opened for reading, and a compressed one is decompressed in memory.
     """
     if not rollout_file.name.endswith(codex_family.COMPRESSED_SUFFIX):
-        return entries_from_records(numbered_records(rollout_file), raw_record)
+        return entries_from_records(numbered_records(rollout_file), raw_record, threads_read)
     with codex_family.compressed_rollout_lines(rollout_file) as byte_lines:
-        return entries_from_records(numbered_records_of_byte_lines(byte_lines), raw_record)
+        return entries_from_records(numbered_records_of_byte_lines(byte_lines), raw_record, threads_read)
 
 
 def entries_from_records(
-    records: Iterable[tuple[int, dict[str, Any] | UnreadableLine]], raw_record: RawRecordPointer
+    records: Iterable[tuple[int, dict[str, Any] | UnreadableLine]],
+    raw_record: RawRecordPointer,
+    threads_read: Collection[str],
 ) -> SourceEntries:
-    """The entries from one rollout file's numbered records, each pointing at `raw_record`."""
+    """The entries from one rollout file's numbered records, each pointing at `raw_record`.
+
+    `threads_read` are the ids of every thread the timeline reads (rule 13).
+    """
     gathered = SourceEntries()
     origin = ThreadOrigin()
     source_application: str | None = None
@@ -288,6 +318,8 @@ def entries_from_records(
                 origin = thread_origin(payload)
                 source_application = listed_originator(payload.get("originator"))
                 own_session_meta_read = True
+                if begins_at_fork_not_read(payload, threads_read):
+                    gathered.entries.append(fork_entry(started_at, origin, source_application, raw_record, line_number))
         elif record.get("type") == "turn_context":
             if not is_replayed_from_parent(record, origin):
                 model = listed_model(payload.get("model"))
@@ -312,6 +344,55 @@ def entries_from_records(
                 )
             )
     return gathered
+
+
+def begins_at_fork_not_read(session_meta_payload: dict[str, Any], threads_read: Collection[str]) -> bool:
+    """Whether a rollout's own `session_meta` says it carries on from a thread the timeline does not read (rule 13).
+
+    Only a `history_base` says the thread's earlier part is in another
+    thread's file. A subagent's `session_meta` names the thread it came from
+    in `forked_from_id` too, but its file replays that history, so
+    `forked_from_id` alone is not enough.
+    """
+    history_base = session_meta_payload.get("history_base")
+    if not isinstance(history_base, dict):
+        return False
+    forked_from = history_base.get("thread_id")
+    if not isinstance(forked_from, str):
+        forked_from = session_meta_payload.get("forked_from_id")
+    if not isinstance(forked_from, str):
+        return True
+    return forked_from not in threads_read
+
+
+def fork_entry(
+    started_at: datetime,
+    origin: ThreadOrigin,
+    source_application: str | None,
+    raw_record: RawRecordPointer,
+    line_number: int,
+) -> TimelineEntry:
+    """The entry a fork's own `session_meta` gives when the thread it was forked from is not read (rule 13).
+
+    Codex wrote the record, so its actor is `harness`. No actor-label rule
+    names it: like goodall's own records, the timeline rule decides.
+    """
+    return TimelineEntry(
+        started_at=started_at,
+        duration_seconds=None,
+        source=SOURCE_CODEX,
+        kind=KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE,
+        actor="harness",
+        raw_record=raw_record,
+        position=line_number,
+        content_block=None,
+        source_application=source_application,
+        label_rule=None,
+        tool=None,
+        category=None,
+        in_subagent=origin.started_by_agent,
+        model=None,
+    )
 
 
 def compaction_entry(

@@ -7,7 +7,7 @@ goodall.capture.codex_family copies a thread to.
 
 import gzip
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -726,3 +726,110 @@ def test_a_subagent_takes_its_model_only_from_its_own_turn_contexts_and_replayed
         (5, "message_text", None),
         (7, "message_text", "gpt-6-luna"),
     ]
+
+
+# Rule 13: a thread made with `codex fork` holds only what happened after
+# the fork, and its own session_meta names the thread it carries on from
+# (`history_base`). The made-up fork and the thread it was forked from:
+FORKED_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f71"
+FORKED_ROLLOUT_NAME = f"rollout-2026-11-16T09-40-00-{FORKED_THREAD}.jsonl"
+FORK_KIND = "forked_from_thread_not_in_timeline"
+
+
+def forks_in(entries: list[TimelineEntry]) -> list[TimelineEntry]:
+    return [entry for entry in entries if entry.kind == FORK_KIND]
+
+
+def test_a_fork_whose_parent_thread_is_not_copied_says_so_at_its_own_session_meta(log_directory: Path) -> None:
+    place(log_directory, "forked_thread.jsonl", name=FORKED_ROLLOUT_NAME)
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    forks = forks_in(gathered.entries)
+    assert [(entry.position, entry.actor, entry.label_rule, entry.content_block) for entry in forks] == [
+        (1, "harness", None, None)
+    ]
+    fork = forks[0]
+    assert fork.started_at.isoformat() == "2026-11-16T09:40:00.100000+00:00"
+    assert (fork.source, fork.source_application, fork.in_subagent, fork.model) == (
+        "codex",
+        "codex_tui",
+        False,
+        None,
+    )
+    assert entry_problems(fork) == []
+    # The rest of the fork is read as any thread is, its lines numbered from 1
+    # though its ordinals begin at 18.
+    assert in_brief(gathered.entries) == [
+        (1, "harness", FORK_KIND, None, None),
+        (4, "human", "typed_prompt", None, None),
+        (6, "ai", "thinking", None, None),
+        (7, "ai", "message_text", None, 0),
+    ]
+    assert "Fixture" not in repr(gathered.entries)
+
+
+def test_a_fork_whose_parent_thread_is_copied_too_says_nothing(log_directory: Path) -> None:
+    place(log_directory, "tui_thread.jsonl")
+    place(log_directory, "forked_thread.jsonl", name=FORKED_ROLLOUT_NAME)
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert forks_in(gathered.entries) == []
+
+
+def test_a_fork_whose_parent_thread_is_copied_only_to_the_archive_says_nothing(log_directory: Path) -> None:
+    place(log_directory, "tui_thread.jsonl", ARCHIVE_FOLDER)
+    place(log_directory, "forked_thread.jsonl", name=FORKED_ROLLOUT_NAME)
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert forks_in(gathered.entries) == []
+
+
+def test_a_fork_whose_parent_thread_is_in_the_folder_but_not_chosen_says_so(log_directory: Path) -> None:
+    # A preview reads only the threads the backfill chose: one left out is not in the timeline.
+    codex_folder = log_directory / "codex"
+    place(log_directory, "tui_thread.jsonl")
+    place(log_directory, "forked_thread.jsonl", name=FORKED_ROLLOUT_NAME)
+
+    only_the_fork = timeline_codex.entries_from_codex_folder(
+        codex_folder, "codex_home", PurePosixPath(), [FORKED_THREAD]
+    )
+    both = timeline_codex.entries_from_codex_folder(
+        codex_folder, "codex_home", PurePosixPath(), [FORKED_THREAD, THREAD]
+    )
+
+    assert [entry.position for entry in forks_in(only_the_fork.entries)] == [1]
+    assert forks_in(both.entries) == []
+
+
+def test_a_subagent_that_replays_its_parents_history_is_not_a_fork_without_its_start(log_directory: Path) -> None:
+    # Both name the thread they came from in `forked_from_id`, but neither
+    # carries on from that thread's file: each repeats its parent's history.
+    place(log_directory, "subagent_thread.jsonl")
+    place(log_directory, "subagent_thread_with_replayed_history.jsonl", name=FORKED_ROLLOUT_NAME)
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert forks_in(gathered.entries) == []
+
+
+def test_a_fork_whose_history_base_names_no_thread_says_so_and_a_later_session_meta_is_not_read(
+    log_directory: Path,
+) -> None:
+    unnamed = place(log_directory, "tui_thread.jsonl")
+    unnamed.write_text(
+        rollout_records([assistant_says("SYNTHETIC")], {**INTERACTIVE_THREAD, "history_base": {"end_byte_offset": 1}})
+    )
+    later = place(log_directory, "tui_thread.jsonl", name=FORKED_ROLLOUT_NAME)
+    later.write_text(
+        rollout_records(
+            [("session_meta", {"id": "019ae5b2-0000-7000-8000-00000000fa7e", "history_base": {"thread_id": "x"}})],
+            {**INTERACTIVE_THREAD, "id": FORKED_THREAD},
+        )
+    )
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert [entry.raw_record.path.name for entry in forks_in(gathered.entries)] == [ROLLOUT_NAME]
