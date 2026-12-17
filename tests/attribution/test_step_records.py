@@ -240,3 +240,107 @@ def test_a_compaction_or_a_copy_carries_no_record_because_its_words_are_other_st
     records = records_of_steps(entries, {"codex_home": [tmp_path], "claude_projects": [tmp_path]}, [], [])
 
     assert records == [None, None, None]
+
+
+def test_only_the_keys_named_for_each_kind_of_step_are_carried_and_a_tool_input_is_carried_whole(
+    tmp_path: Path,
+) -> None:
+    tool_use = {
+        "type": "tool_use",
+        "id": "toolu_made_up",
+        "name": "mcp__private-server__tool",
+        "input": {"name": "the agent's own word", "id": "kept too", "nested": {"tool_name": "kept"}},
+        "caller": {"type": "direct"},
+    }
+    text = {"type": "text", "text": "A made-up reply.", "citations": ["a key a later version added"]}
+    tool_result = {
+        "type": "tool_result",
+        "tool_use_id": "toolu_made_up",
+        "source_uuid": "made-up-source-uuid",
+        "is_error": False,
+        "content": [
+            {"type": "text", "text": "Made-up output."},
+            {"type": "tool_reference", "tool_name": "mcp__private-server__other"},
+        ],
+    }
+    claude_lines: list[dict[str, object]] = [
+        {**CLAUDE_ENVELOPE, "type": "assistant", "message": {"role": "assistant", "content": [text, tool_use]}},
+        {**CLAUDE_ENVELOPE, "type": "user", "message": {"role": "user", "content": [tool_result]}},
+    ]
+    write_lines(tmp_path / "project" / "session.jsonl", claude_lines)
+    prompt = {
+        "type": "message",
+        "role": "user",
+        "id": "msg_made_up",
+        "content": [{"type": "input_text", "text": "A made-up prompt."}],
+        "internal_chat_message_metadata_passthrough": {"turn_id": "turn_made_up", "create_time": 1764579600},
+    }
+    call = {
+        "type": "function_call",
+        "name": "made_up_tool",
+        "namespace": "made_up_namespace",
+        "call_id": "call_made_up",
+        "arguments": '{"name": "x"}',
+    }
+    codex_lines: list[dict[str, object]] = [
+        {"timestamp": "2026-12-01T09:00:00.000Z", "type": "response_item", "payload": prompt},
+        {"timestamp": "2026-12-01T09:00:00.000Z", "type": "response_item", "payload": call},
+    ]
+    write_lines(tmp_path / "sessions" / "rollout.jsonl", codex_lines)
+    step = {
+        "step_index": 3,
+        "source": "MODEL",
+        "type": "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": "2026-12-01T09:00:00Z",
+        "content": "A made-up plan.",
+        "tool_calls": [{"name": "made_up_private_tool", "args": {"name": "kept"}}],
+        "token_counts": {"input": 3},
+    }
+    write_lines(tmp_path / "antigravity" / "brain" / "c" / "transcript_full.jsonl", [step])
+    entries = [
+        entry("claude", "claude_projects", "project/session.jsonl", 1, 0, "message_text"),
+        entry("claude", "claude_projects", "project/session.jsonl", 1, 1, "tool_call"),
+        entry("claude", "claude_projects", "project/session.jsonl", 2, 0, "tool_result"),
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 1, None, "typed_prompt"),
+        entry("codex", "codex_home", "sessions/rollout.jsonl", 2, None, "tool_call"),
+        entry("antigravity", "gemini_folder", "antigravity/brain/c/transcript_full.jsonl", 1),
+    ]
+    folders = {"claude_projects": [tmp_path], "codex_home": [tmp_path], "gemini_folder": [tmp_path]}
+
+    records = records_of_steps(entries, folders, [], [])
+
+    assert records == [
+        {"type": "text", "text": "A made-up reply."},
+        {
+            "type": "tool_use",
+            "input": {"name": "the agent's own word", "id": "kept too", "nested": {"tool_name": "kept"}},
+        },
+        {
+            "type": "tool_result",
+            "is_error": False,
+            "content": [{"type": "text", "text": "Made-up output."}, {"type": "tool_reference"}],
+        },
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "A made-up prompt."}]},
+        {"type": "function_call", "arguments": '{"name": "x"}'},
+        {
+            "source": "MODEL",
+            "type": "PLANNER_RESPONSE",
+            "status": "DONE",
+            "content": "A made-up plan.",
+            "tool_calls": [{"args": {"name": "kept"}}],
+        },
+    ]
+
+
+def test_a_step_of_a_kind_goodall_does_not_know_carries_only_its_type(tmp_path: Path) -> None:
+    future_block = {"type": "made_up_future_block", "words": "MADE-UP-FUTURE-WORDS"}
+    write_lines(
+        tmp_path / "project" / "session.jsonl",
+        [{**CLAUDE_ENVELOPE, "type": "assistant", "message": {"role": "assistant", "content": [future_block]}}],
+    )
+    entries = [entry("claude", "claude_projects", "project/session.jsonl", 1, 0, "unfamiliar_entry")]
+
+    records = records_of_steps(entries, {"claude_projects": [tmp_path]}, [], [])
+
+    assert records == [{"type": "made_up_future_block"}]

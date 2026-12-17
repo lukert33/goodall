@@ -108,17 +108,41 @@ the rest of the range as metadata. The code that finds a step's record is
    entry is, or else the whole `payload`. For an Antigravity step, the
    step. Its words are carried as they were written, the harness's own
    (a reminder it put in a prompt) included, because they are the record.
-3. **What is taken off.** The line around the part is never read into the
-   export: the folder the session worked in, its branch, its session id,
-   the line's own id and time, and Claude Code's second copy of a tool's
-   output (`toolUseResult`). From the part's top level (and each block's,
-   when it is a list of blocks), these keys are taken off: `id`, `uuid`,
-   `tool_use_id`, `call_id` (ids, which point back to the records),
-   `signature` and `encrypted_content` (not words), `name` (a tool's own
-   name: the entry already gives it from goodall's list, and an MCP
-   server's name is in the raw one), and `created_at`, `timestamp` and
-   `step_index` (a time to the second, where the export cuts every time to
-   the minute, and a place in the file).
+3. **What is carried, and what is not.** The line around the part is
+   never read into the export: the folder the session worked in, its
+   branch, its session id, the line's own id and time, and Claude Code's
+   second copy of a tool's output (`toolUseResult`). Inside the part, only
+   the keys goodall names for its kind are carried (`CARRIED` in
+   `step_records.py`), and every other key stays on the Mac, so a key a
+   later version of an agent app adds is not exported until someone
+   chooses to carry it:
+
+   | Kind of part | Keys carried |
+   | --- | --- |
+   | Claude Code: a reply's words, reasoning | `type`, and `text` or `thinking` |
+   | Claude Code: a tool call | `type`, `input` |
+   | Claude Code: a tool's result | `type`, `content` (each block of it by this table), `is_error` |
+   | Claude Code: a queued prompt | `type`, `prompt` (each block of it by this table) |
+   | Codex: a message | `type`, `role`, `content` (each item: `type`, `text`) |
+   | Codex: reasoning | `type`, `summary` and `content` (each item: `type`, `text`) |
+   | Codex: a tool call | `type`, and `arguments`, or `input` and `status` |
+   | Codex: a tool's output | `type`, `output` (a text, or each item: `type`, `text`) |
+   | Codex: a shell call | `type`, `action`, `status` |
+   | Antigravity: a step | `source`, `type`, `status`, `content`, `thinking`, `tool_calls` (each: `args`) |
+   | Any other kind | `type` |
+
+   So what is not carried includes the record's ids and pointers (`id`,
+   `uuid`, `tool_use_id`, `call_id`, `source_uuid`, Codex's
+   `internal_chat_message_metadata_passthrough` with its turn id and
+   time), a `signature` or `encrypted_content`, which are not words, a
+   tool's own name wherever the format puts it (`name`, a tool
+   reference's `tool_name`, Codex's `namespace`, an Antigravity tool
+   call's `name`: the entry already gives the tool from goodall's list,
+   and an MCP server's name is in the raw one), and every time to the
+   second (`created_at`, `timestamp`, `step_index`). A tool call's input
+   and a tool's own output are carried whole, every key in them, since
+   they are the agent's and the tool's words: a `name` inside a tool's
+   input is whatever the agent meant by it.
 4. **Redacted.** Every text in the record, and every key of a dictionary
    in it (a tool's input can be keyed by a file's name), passes redaction
    policy version 0 (`redaction-rules.md`), with the record repo's term

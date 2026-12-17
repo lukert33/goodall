@@ -202,6 +202,11 @@ def test_the_readme_and_the_header_name_the_tier_by_the_records_it_holds(
     )
     assert "1 highlighted step carries its record in timeline.json, under `record`, after redaction policy" in readme
     assert "Outside the highlighted steps: no prompt, reply, reasoning, tool input or tool output;" in readme
+    assert (
+        "Of the record, only those words are carried, with what says which they are (its type, a message's role, "
+        "whether a result was an error): its own ids, the tool's own name, its times to the second and everything "
+        "else in it are not." in readme
+    )
     assert "It holds only times" not in run.standard_output
     assert "redacted" in " ".join(run.standard_output.split())
     assert "Highlighted steps with their records" in run.standard_output

@@ -1552,7 +1552,9 @@ def readme_text(
         records_in_it = (
             "\nEach step a highlight covers also has its `record`: the part of the raw record that step is (a "
             "prompt, a reply, the agent's reasoning, a tool call with its input, or a tool's result), after "
-            "redaction, with the record's own ids, the tool's own name and any time to the second taken off. "
+            "redaction. Of the record, only those words are carried, with what says which they are (its type, a "
+            "message's role, whether a result was an error): its own ids, the tool's own name, its times to the "
+            "second and everything else in it are not. "
             "A highlighted step whose record could not be read, or whose kind of record has none (ActivityWatch's "
             "and goodall's own records), has `record` set to null. No other step has a `record`.\n"
         )
