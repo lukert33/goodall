@@ -88,13 +88,20 @@ For each repository:
   inside the range asked.
 - **Days with activity**: the local days on which a record inside the range
   was written.
-- **Transcript gone**: sessions the desktop app's files name whose id is
-  nowhere in the projects folder, and whose time between `createdAt` and
-  `lastActivityAt` touches the range. They are counted beside the
-  repository's sessions, never among them. Not checked: whether the desktop
-  app ever keeps such a file for a session that never had a transcript, and
-  whether Claude Code's own clean-up can leave a session's folder behind
-  with no transcript in it, which goodall would not count here.
+- **Transcript gone**: sessions the desktop app's files name that have no
+  transcript anywhere in the projects folder, and whose time between
+  `createdAt` and `lastActivityAt` touches the range. Claude Code can leave
+  a session's folder behind with no transcript in it, holding only
+  `tool-results/`; such a session counts as gone too. They are counted
+  beside the repository's sessions, never among them. When the projects
+  folder, or a folder in it, cannot be listed, no session is counted here,
+  since any could be in that folder; the folder is named in a warning.
+  Seen on one Mac on 2026-12-17: every desktop session file named a session
+  that had run at least once, and the one whose transcript was gone was
+  marked `transcriptUnavailable: true` by the desktop app. A session that
+  never had a transcript was not seen, so whether the desktop app keeps a
+  file for one is still not known. A session's folder left with no
+  transcript, and not named by the desktop app, is counted nowhere.
 
 Then the sessions whose repository goodall could not name: a count, or with
 `--include-unattributed` one group with the same facts and no folder. A
