@@ -69,6 +69,7 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
         "settings",
         "start",
         "stop",
+        "update",
     ]
     parser = cli.build_parser()
     for command_name in command_names:
@@ -83,6 +84,9 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
             assert parser.parse_args(["keep-recording", "--json"]).json is True
         elif command_name == "mistake":
             assert parser.parse_args(["mistake", "mark", "--page"]).page is True
+        elif command_name == "update":
+            assert parser.parse_args(["update", "--page"]).page is True
+            parser.parse_args(["update"])
         else:
             parser.parse_args([command_name])
 

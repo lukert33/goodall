@@ -349,7 +349,7 @@
   },
   "goodall update --help": {
     "exit_code": 0,
-    "output": "usage:goodallupdate[-h][--check][--json]Movetheclonegoodallwasinstalledfromtothenewesttaggedversionandreinstallgoodallfromitwithuv.Itstops,andchangesnothing,whileaworkblockisopen,whentheclonehaschanges,commitsorabranchofyourown,orwhenthisgoodallistheoneanadministratorinstalledforeveryaccount;forthatoneitprintsthecommandtheadministratorruns.options:-h,--helpshowthishelpmessageandexit--checkOnlysaywhetheranewertaggedversionexists,andkeeptheanswerinafile.Installsnothing.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+    "output": "usage:goodallupdate[-h][--check][--page][--json]Movetheclonegoodallwasinstalledfromtothenewesttaggedversionandreinstallgoodallfromitwithuv.Itstops,andchangesnothing,whileaworkblockisopen,whentheclonehaschanges,commitsorabranchofyourown,orwhenthisgoodallistheoneanadministratorinstalledforeveryaccount;forthatoneitprintsthecommandtheadministratorruns.options:-h,--helpshowthishelpmessageandexit--checkOnlysaywhetheranewertaggedversionexists,andkeeptheanswerinafile.Installsnothing.--pageOpenapagethatsayshowanadministratorinstallsthenewestversionfoundby--check.Usedbythemenubariconforgoodallinstalledforeveryaccount.Installsnothing.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
   },
   "goodall update --no-such-flag": {
     "exit_code": 2,

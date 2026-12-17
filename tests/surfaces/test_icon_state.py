@@ -35,6 +35,7 @@ from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner
 from goodall.core.terminal import Terminal
+from goodall.setup import update_command
 
 EVAL_CONFIG_TEXT = """\
 schema_version = 2
@@ -208,6 +209,7 @@ def test_icon_state_when_not_recording_gives_the_whole_documented_shape(account:
             "mark_mistake": True,
             "work_blocks": True,
             "keep_recording": False,
+            "update": False,
         },
         "time_limit": None,
         "setup": {"usable": True, "reason": None},
@@ -220,6 +222,8 @@ def test_icon_state_when_not_recording_gives_the_whole_documented_shape(account:
         # The hooks-off file is not there, so goodall's hooks are on.
         "hooks_off": False,
         "hooks_off_line": None,
+        # No update check has found a newer version.
+        "update": None,
     }
 
 
@@ -246,6 +250,7 @@ def test_icon_state_while_recording_names_the_work_block_its_workstream_and_its_
         "mark_mistake": True,
         "work_blocks": True,
         "keep_recording": False,
+        "update": False,
     }
     assert document["watch_folder"] == str(account.work_blocks_folder)
 
@@ -275,6 +280,7 @@ def test_icon_state_while_paused_names_the_paused_work_block(account: Account) -
         "mark_mistake": True,
         "work_blocks": True,
         "keep_recording": False,
+        "update": False,
     }
 
 
@@ -329,6 +335,7 @@ def test_a_work_block_idle_past_the_idle_limit_is_shown_as_not_recording(account
         "mark_mistake": True,
         "work_blocks": True,
         "keep_recording": False,
+        "update": False,
     }
 
 
@@ -417,6 +424,7 @@ def test_icon_state_without_local_settings_says_setup_is_not_usable_and_exits_1(
             "mark_mistake": False,
             "work_blocks": False,
             "keep_recording": False,
+            "update": False,
         },
         "time_limit": None,
         "setup": {
@@ -431,6 +439,8 @@ def test_icon_state_without_local_settings_says_setup_is_not_usable_and_exits_1(
         "ask_notification_permission": False,
         "hooks_off": False,
         "hooks_off_line": None,
+        # No update check has found a newer version.
+        "update": None,
     }
     assert snapshot(account.root) == before
 
@@ -453,6 +463,7 @@ def test_icon_state_with_an_unreachable_log_directory_says_goodall_cannot_record
         "mark_mistake": False,
         "work_blocks": False,
         "keep_recording": False,
+        "update": False,
     }
 
 
@@ -651,3 +662,130 @@ def test_icon_state_without_json_prints_the_hooks_off_line(account: Account) -> 
 
     assert run.standard_output.startswith("Not recording\n\n")
     assert " ".join(run.standard_output.split()) == "Not recording " + HOOKS_OFF_LINE
+
+
+# ---------------------------------------------------------------------------
+# A newer version (goodall-oxkk.6)
+# ---------------------------------------------------------------------------
+
+
+def keep_update_check_answer(account: Account, newest_version: str, update_available: bool = True) -> None:
+    """Write the file `goodall update --check` keeps, as it does."""
+    answer = {
+        "schema_version": 1,
+        "checked_at": "2026-12-16T12:00:00+00:00",
+        "installed_version": "0.1.0",
+        "newest_version": newest_version,
+        "update_available": update_available,
+    }
+    (account.config_directory / "update-check.json").write_text(json.dumps(answer))
+
+
+@pytest.fixture
+def installed_in_home_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """goodall 0.1.0 is running, from the person's own home folder."""
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.1.0")
+    monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: False)
+
+
+def test_icon_state_offers_the_update_when_the_check_found_a_newer_version(
+    account: Account, installed_in_home_folder: None
+) -> None:
+    keep_update_check_answer(account, "0.2.0")
+    before = snapshot(account.root)
+
+    document = run_icon_state(account).document
+
+    assert document["update"] == {
+        "newest_version": "0.2.0",
+        "install": "home_folder",
+        "label": "Update goodall to 0.2.0",
+    }
+    assert document["enabled"]["update"] is True
+    assert snapshot(account.root) == before
+
+
+def test_icon_state_offers_the_page_when_goodall_is_installed_for_every_account(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.1.0")
+    monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: True)
+    keep_update_check_answer(account, "0.2.0")
+
+    document = run_icon_state(account).document
+
+    assert document["update"] == {"newest_version": "0.2.0", "install": "every_account", "label": "Update available…"}
+    assert document["enabled"]["update"] is True
+
+
+def test_icon_state_does_not_trust_update_available_after_goodall_was_updated(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `goodall update` does not rewrite the file, so it still says yes after the update worked.
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.2.0")
+    monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: False)
+    keep_update_check_answer(account, "0.2.0", update_available=True)
+
+    document = run_icon_state(account).document
+
+    assert document["update"] is None
+    assert document["enabled"]["update"] is False
+
+
+def test_icon_state_compares_versions_as_numbers_not_text(account: Account, installed_in_home_folder: None) -> None:
+    keep_update_check_answer(account, "0.10.0")
+
+    assert run_icon_state(account).document["update"]["newest_version"] == "0.10.0"
+
+
+def test_icon_state_has_no_update_without_an_answer_file_or_with_a_broken_one(
+    account: Account, installed_in_home_folder: None
+) -> None:
+    assert run_icon_state(account).document["update"] is None
+
+    (account.config_directory / "update-check.json").write_text("not json")
+
+    assert run_icon_state(account).document["update"] is None
+
+
+def test_icon_state_does_not_enable_updating_goodall_while_recording_in_a_home_folder_install(
+    account: Account, installed_in_home_folder: None
+) -> None:
+    keep_update_check_answer(account, "0.2.0")
+    run_work_block_command(account, ["start"])
+
+    document = run_icon_state(account).document
+
+    assert document["update"]["label"] == "Update goodall to 0.2.0"
+    assert document["enabled"]["update"] is False
+
+
+def test_icon_state_enables_updating_goodall_while_paused(account: Account, installed_in_home_folder: None) -> None:
+    keep_update_check_answer(account, "0.2.0")
+    run_work_block_command(account, ["start"])
+    run_work_block_command(account, ["pause"])
+
+    assert run_icon_state(account).document["enabled"]["update"] is True
+
+
+def test_icon_state_keeps_the_page_enabled_while_recording_in_an_every_account_install(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.1.0")
+    monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: True)
+    keep_update_check_answer(account, "0.2.0")
+    run_work_block_command(account, ["start"])
+
+    assert run_icon_state(account).document["enabled"]["update"] is True
+
+
+def test_icon_state_offers_the_update_even_when_setup_is_not_usable(
+    account: Account, installed_in_home_folder: None
+) -> None:
+    keep_update_check_answer(account, "0.2.0")
+    (account.config_directory / "local-settings.toml").unlink()
+
+    document = run_icon_state(account).document
+
+    assert document["update"]["label"] == "Update goodall to 0.2.0"
+    assert document["enabled"]["update"] is True

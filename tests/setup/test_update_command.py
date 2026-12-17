@@ -17,6 +17,7 @@ from goodall import __version__
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
+from goodall.core.runner import RealRunner
 from goodall.core.terminal import Terminal
 from goodall.setup import every_account_install, system_places, update_command
 from goodall.surfaces import menu_bar_icon
@@ -87,6 +88,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
     monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: False)
     monkeypatch.setattr(update_command, "active_work_block_now", lambda now: None)
     monkeypatch.setattr(menu_bar_icon, "installed_helper", lambda: None)
+    monkeypatch.setattr(update_command, "UV_FIXED_PLACES", ())
     runner = FakeRunner(installed_programs=["uv"])
     runner.answer([UV, "tool", "install", "--reinstall", str(clone)], standard_output="Installed goodall\n")
     return Setup(upstream, clone, runner)
@@ -252,12 +254,38 @@ def test_update_without_uv_says_how_to_install_it(setup: Setup) -> None:
     assert head_tag(setup.clone) == "v0.1.0"
 
 
+def test_find_uv_looks_in_the_usual_places_when_the_path_is_the_menu_bar_icons_almost_empty_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home_folder = tmp_path / "home"
+    uv_program = home_folder / ".local" / "bin" / "uv"
+    uv_program.parent.mkdir(parents=True)
+    uv_program.write_text("#!/bin/sh\n")
+    uv_program.chmod(0o755)
+    monkeypatch.setenv("HOME", str(home_folder))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(update_command, "UV_FIXED_PLACES", ())
+
+    assert update_command.find_uv(RealRunner()) == uv_program
+
+
+def test_find_uv_says_none_when_uv_is_in_none_of_the_places(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "/nonexistent-goodall-test")
+    monkeypatch.setattr(update_command, "UV_FIXED_PLACES", ())
+
+    assert update_command.find_uv(RealRunner()) is None
+
+
 def test_the_every_account_folder_is_recognized_by_where_goodall_runs() -> None:
     assert update_command.is_under_every_account_install(system_places.GOODALL_INSTALL_FOLDER / "bin" / "python")
     assert not update_command.is_under_every_account_install(Path("/Users/someone/.local/share/uv/tools/goodall"))
 
 
-def test_update_does_not_move_a_clone_on_main_that_is_ahead_of_the_newest_tag(setup: Setup) -> None:
+def test_update_does_not_move_a_clone_on_main_that_is_ahead_of_the_newest_tag(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.10.0")
     git(setup.clone, "checkout", "main")
     git(setup.clone, "pull", "--ff-only")
     git(setup.upstream, "commit", "--allow-empty", "-m", "Work after the newest tag")
@@ -273,7 +301,10 @@ def test_update_does_not_move_a_clone_on_main_that_is_ahead_of_the_newest_tag(se
     assert all(call.arguments[0] != UV for call in setup.runner.calls)
 
 
-def test_update_says_in_words_that_a_clone_ahead_of_the_newest_tag_is_past_it(setup: Setup) -> None:
+def test_update_says_in_words_that_a_clone_ahead_of_the_newest_tag_is_past_it(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.10.0")
     git(setup.clone, "checkout", "main")
     git(setup.clone, "pull", "--ff-only")
 
@@ -281,6 +312,43 @@ def test_update_says_in_words_that_a_clone_ahead_of_the_newest_tag_is_past_it(se
 
     assert run.exit_code == exit_codes.SUCCESS
     assert "at or past the newest version" in run.everything_printed
+
+
+def test_update_reinstalls_from_a_clone_past_the_newest_tag_when_the_installed_version_is_older(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Someone pulled main and did not reinstall: the menu offers 0.10.0, and choosing it has to do something.
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.2.0")
+    git(setup.clone, "checkout", "main")
+    git(setup.clone, "pull", "--ff-only")
+    git(setup.upstream, "commit", "--allow-empty", "-m", "Work after the newest tag")
+    git(setup.clone, "pull", "--ff-only")
+    head_before = git(setup.clone, "rev-parse", "HEAD")
+
+    run = run_update(setup, "--json")
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    assert run.document["outcome"] == "updated"
+    assert git(setup.clone, "rev-parse", "HEAD") == head_before
+    assert git(setup.clone, "branch", "--show-current").strip() == "main"
+    assert [UV, "tool", "install", "--reinstall", str(setup.clone)] in [call.arguments for call in setup.runner.calls]
+
+
+def test_update_says_it_failed_when_the_reinstall_from_a_clone_past_the_newest_tag_fails(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.2.0")
+    git(setup.clone, "checkout", "main")
+    git(setup.clone, "pull", "--ff-only")
+    setup.runner.answer(
+        [UV, "tool", "install", "--reinstall", str(setup.clone)], exit_code=1, standard_error="build failed"
+    )
+
+    run = run_update(setup, "--json")
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.document["outcome"] == "failed"
+    assert git(setup.clone, "branch", "--show-current").strip() == "main"
 
 
 def test_update_retries_the_reinstall_when_the_clone_is_at_the_newest_tag_but_the_installed_version_is_older(

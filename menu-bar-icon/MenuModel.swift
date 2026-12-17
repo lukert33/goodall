@@ -55,6 +55,9 @@ let addNoteArguments = ["annotate", "--page"]  // goodall-command: annotate
 let markMistakeArguments = ["mistake", "mark", "--page"]  // goodall-command: mistake
 let workBlocksArguments = ["activity"]  // goodall-command: activity
 let checkTimeLimitArguments = ["check-time-limit"]  // goodall-command: check-time-limit
+// Update goodall… runs one of these two (goodall-oxkk.6): goodall says which in `update.install`.
+let updateArguments = ["update"]  // goodall-command: update
+let updatePageArguments = ["update", "--page"]
 let keepRecordingArguments = ["keep-recording", "--json"]  // goodall-command: keep-recording
 // Same command as above, with the choice to go on until the person stops (not listed again as a command).
 let keepRecordingUntilStoppedArguments = ["keep-recording", "--until-stopped", "--json"]
@@ -80,6 +83,8 @@ let addNoteBusyLine = "Opening the note form…"
 let markMistakeBusyLine = "Opening the mistake form…"
 let workBlocksBusyLine = "Opening your activity page…"
 let keepRecordingBusyLine = "Keeping recording…"
+let updateBusyLine = "Updating goodall…"
+let updatePageBusyLine = "Opening the update page…"
 
 // The gray lines under the status line while a page waits for the person.
 let settingsWaitingLine = "Settings… is open in your browser."
@@ -119,6 +124,16 @@ struct IconState: Decodable {
     // goodall's words while the hooks-off file turns its hooks off (goodall-wpiq), shown under
     // the status line; nil when the hooks are on, and absent in an older goodall's answer.
     let hooksOffLine: String?
+    // A newer goodall exists (goodall-oxkk.6): nil when none does, and absent in an older goodall's answer.
+    let update: UpdateOffer?
+}
+
+// The menu's update item, as goodall words it. `install` is "home_folder" (the item runs goodall update)
+// or "every_account" (it opens a page for the administrator, who alone can update that install).
+struct UpdateOffer: Decodable {
+    let newestVersion: String
+    let install: String
+    let label: String
 }
 
 // When the work block that is recording stops, and whether that is inside the warning window.
@@ -147,6 +162,8 @@ struct EnabledItems: Decodable {
     let workBlocks: Bool
     // Keep recording is in the menu only when goodall says so (a time limit applies).
     let keepRecording: Bool?
+    // Whether the update item can be chosen now; absent in an older goodall's answer.
+    let update: Bool?
 }
 
 struct Setup: Decodable {
@@ -511,6 +528,18 @@ struct MenuModel {
             waitingLine: settingsWaitingLine)
         rows.append(
             MenuRow(title: settingsTitle, enabled: canRunCommands && !isWaiting(settingsArguments), command: settings))
+
+        // The update item sits last before Quit goodall, with no separator of its own, and is there only
+        // while goodall says a newer version exists. While a home-folder install is recording goodall
+        // says it cannot be chosen (goodall update refuses during a work block), so it is gray.
+        if let offer = iconState?.update {
+            let everyAccount = offer.install == "every_account"
+            let updateCommand = MenuCommand(
+                arguments: everyAccount ? updatePageArguments : updateArguments,
+                busyLine: everyAccount ? updatePageBusyLine : updateBusyLine, itemTitle: offer.label)
+            let updateEnabled = canRunCommands && (iconState?.enabled.update ?? false)
+            rows.append(MenuRow(title: offer.label, enabled: updateEnabled, command: updateCommand))
+        }
 
         rows.append(MenuRow(title: quitTitle, enabled: runningCommand == nil, isQuit: true))
         return rows
