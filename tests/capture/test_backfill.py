@@ -34,6 +34,7 @@ from antigravity_history import (
     write_antigravity_conversation,
 )
 from claude_code_history import (
+    RecordWriter,
     SyntheticHistory,
     encoded_project_folder_name,
     make_repository,
@@ -42,6 +43,7 @@ from claude_code_history import (
     set_up_goodall,
     timestamp_text,
     write_goodall_started_record,
+    write_session,
     write_synthetic_history,
 )
 from goodall.capture import backfill_inventory, codex_family
@@ -550,6 +552,70 @@ def test_a_session_goodall_started_is_left_out_and_counted(
     assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 3
     assert document["goodall_started_session_count"] == 1
     assert document["found"]["session_count"] == 4
+
+
+def make_fork_of(parent_id: str, parent_transcript: Path, fork_id: str) -> Path:
+    """Write the transcript `claude --resume <parent> --fork-session` writes: the parent's lines, under a new id.
+
+    Each copied line takes the fork's session id, and the copied assistant
+    line gains `requestSessionId` naming the parent (Beads memory
+    claude-fork-session-transcript-2026-12-16).
+    """
+    fork_lines = []
+    for line in parent_transcript.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        record["sessionId"] = fork_id
+        if record.get("type") == "assistant":
+            record["requestSessionId"] = parent_id
+        fork_lines.append(json.dumps(record))
+    fork_transcript = parent_transcript.parent / f"{fork_id}.jsonl"
+    fork_transcript.write_text("\n".join(fork_lines) + "\n", encoding="utf-8")
+    return fork_transcript
+
+
+def test_a_fork_of_a_session_goodall_started_is_left_out_and_counted_with_goodalls_own(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+
+    def one_prompt_no_tools(writer: RecordWriter) -> None:
+        # Not typed_prompt: that marks a person's prompt, and goodall's run has none.
+        writer.add("user", {"role": "user", "content": "Summarize this synthetic work block."})
+        writer.reply("A synthetic summary.")
+
+    # Goodall's own run is one prompt with tools off; only such an opening bears out a fork (forked_from).
+    goodall_session = write_session(
+        history.projects_folder,
+        "abcdef12-3456-4789-8abc-def123456789",
+        history.sessions["second_worktree"].cwd,
+        "sdk-cli",
+        history.sessions["second_worktree"].first_at,
+        fill=one_prompt_no_tools,
+    )
+    assert goodall_session.transcript is not None
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    make_fork_of(goodall_session.id, goodall_session.transcript, "99999999-9999-4999-8999-999999999999")
+
+    document = backfill_json([])
+
+    assert document["goodall_started_session_count"] == 2
+    # Neither goodall's run nor its fork is counted: the history's own sessions are what is left.
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 4
+    assert document["found"]["session_count"] == 5
+
+
+def test_a_fork_of_a_session_the_person_worked_in_is_kept(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_goodall_settings(history, monkeypatch)
+    person_session = history.sessions["main_checkout"]
+    assert person_session.transcript is not None
+    make_fork_of(person_session.id, person_session.transcript, "99999999-9999-4999-8999-999999999999")
+
+    document = backfill_json([])
+
+    assert document["goodall_started_session_count"] == 0
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 5
 
 
 def test_a_session_goodall_started_that_a_person_resumed_is_kept_whole(
