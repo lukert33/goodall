@@ -150,7 +150,11 @@ the export stops, writes nothing, and says to look in the term list.
 - A note's prose stays out of the Scout database, as in the unredacted
   export (ADR 0031). The metadata export carries a note's and a marked
   mistake's words through these same rules, and only when the person asks
-  for them (ADR 0047; `metadata-export.md`, "The tiers").
+  for them (ADR 0047; `metadata-export.md`, "The tiers"). With
+  `--highlighted-records` it carries the records of the steps the person
+  highlighted through them too, read in place from the history on this
+  Mac as well as from an eval's copies, and no other step's
+  (`metadata-export.md`, "The records of the highlighted steps").
 - The database's `goodall-export.json` holds
   `"redaction_policy_version": "0"`, beside `rules_versions`, and every
   transcript's metadata holds `goodall_redaction_policy_version`. An

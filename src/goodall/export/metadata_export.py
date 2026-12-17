@@ -80,6 +80,18 @@ Decisions a reader would otherwise reverse-engineer:
   (goodall.export.notes_and_mistakes), after the header. When the range
   holds none, that export is the lowest tier's, file for file, so
   nothing in it depends on what was asked for, only on what it holds.
+- The tier above that, asked for with `--highlighted-records`
+  (goodall-5rj.6), adds the records of the highlighted steps: each entry
+  a highlight covers, from every application, gets its `record`, the part
+  of its raw record that step is (goodall.attribution.step_records),
+  passed through the redaction policy with the record repo's term list.
+  Every other entry is as the tiers below write it. It holds the tier
+  below it, the annotations recorded at the time, as each tier holds the
+  one below (ADR 0047's order). It means nothing without a highlight, so
+  asking for it without one is a usage error rather than an export that
+  quietly holds no record. The records are read where the timeline read
+  them: the log directory's copies for an eval, and Claude Code's, Codex's
+  and Antigravity's own folders, in place, for a preview of the history.
 - The README says exactly which text the export holds and that it holds
   no other. Its list of what is not in the export is about the sessions
   and the records; of the person's own words it says that redaction
@@ -93,7 +105,7 @@ Decisions a reader would otherwise reverse-engineer:
   window under `window`, cut to the minute like every other time, or each
   highlight under `highlights`, by number, with its window or null, and
   then `highlighted_entries`: how many of its entries the highlights cover
-  (goodall.export.evidence_header.highlighted_entries_of), so the count of
+  (goodall.export.evidence_header.highlighted_entry_indexes), so the count of
   highlighted steps is never read as the count of the export.
 - A preview asked for `--activity` also holds the person's own activity
   from ActivityWatch (goodall.attribution.work_block_activity, which the
@@ -122,7 +134,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import goodall
-from goodall.attribution import timeline, timeline_command, timeline_preview
+from goodall.attribution import step_records, timeline, timeline_command, timeline_preview
 from goodall.attribution.activity_summary import TOOL_NAMES
 from goodall.attribution.timeline_claude import SUBAGENTS_FOLDER_NAME
 from goodall.attribution.timeline_entries import (
@@ -131,6 +143,7 @@ from goodall.attribution.timeline_entries import (
     CATEGORIES,
     IN_CLAUDE_PROJECTS,
     IN_CODEX_HOME,
+    IN_GEMINI_FOLDER,
     IN_LOG_DIRECTORY,
     KINDS,
     OUTCOMES,
@@ -166,7 +179,9 @@ from goodall.export.evidence_header import (
     EVIDENCE_HEADER_RULES_VERSION,
     SHARING_LEVEL_METADATA_ONLY,
     SHARING_LEVEL_WITH_ENTERED,
+    SHARING_LEVEL_WITH_ENTERED_AND_HIGHLIGHTED_RECORDS,
     SHARING_LEVEL_WITH_ENTERED_AND_RECORDED,
+    SHARING_LEVEL_WITH_ENTERED_RECORDED_AND_HIGHLIGHTED_RECORDS,
     SHARING_LEVEL_WITH_RECORDED_ALONE,
     ContextWindow,
     EvidenceHeader,
@@ -175,7 +190,9 @@ from goodall.export.evidence_header import (
     IncidentReport,
     TimeShown,
     build_evidence_header,
+    counted,
     entered_for_the_export,
+    highlighted_entry_indexes,
     read_incident_file,
     zone_named,
 )
@@ -183,7 +200,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "14"
+METADATA_EXPORT_RULES_VERSION = "15"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -238,7 +255,9 @@ class MetadataExportRequest:
     from ActivityWatch inside the work blocks of the days chosen
     (`--activity`, goodall.attribution.work_block_activity). An eval's
     export already holds ActivityWatch's entries, so it changes nothing
-    there.
+    there. `highlighted_records` asks for the tier above that
+    (`--highlighted-records`): the records of the steps the incident file's
+    highlights cover, redacted, with the notes and marked mistakes too.
     """
 
     since: date | None
@@ -251,6 +270,7 @@ class MetadataExportRequest:
     notes_and_mistakes: bool = False
     agent_apps_left_out: tuple[str, ...] = ()
     activity: bool = False
+    highlighted_records: bool = False
 
     @property
     def is_preview(self) -> bool:
@@ -273,6 +293,9 @@ class MetadataExportResult:
     # True when a preview was asked for the person's own activity; `counts`
     # says on how many days the export holds it, which may be none.
     asked_for_activity: bool = False
+    # True when the records of the highlighted steps were asked for; `counts`
+    # says how many the export holds, which may be none.
+    asked_for_highlighted_records: bool = False
     agent_apps_left_out: tuple[str, ...] = ()
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
@@ -353,6 +376,10 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         if isinstance(report_or_failure, Failure):
             return failed(result, report_or_failure)
         report = report_or_failure
+    if request.highlighted_records and (report is None or not report.highlights):
+        result.failures.append(no_highlight_failure(request.incident is not None))
+        result.exit_code = exit_codes.USAGE_ERROR
+        return result
     terms: list[str] = []
     record_repo_or_none: Path | None = None
     if request.since is not None and request.until is not None and request.since > request.until:
@@ -437,18 +464,20 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
     # in the range. When the range holds none, nothing below differs from the
     # lowest tier, so the two exports are the same file for file.
     gathered = notes_and_mistakes.Gathered()
-    if request.notes_and_mistakes:
-        result.asked_for_notes_and_mistakes = True
+    # The tier of the highlighted steps' records holds the one below it.
+    if request.notes_and_mistakes or request.highlighted_records:
+        result.asked_for_notes_and_mistakes = request.notes_and_mistakes
         if request.is_preview:
             gathered = notes_and_mistakes.gather(record_repo_or_none, request.since, request.until)
         else:
             gathered = notes_and_mistakes.gather(record_repo_or_none)
         if gathered.unreadable:
             result.warnings.append(notes_or_mistakes_left_out_warning(gathered.unreadable))
-    if gathered.recorded and request.is_preview and record_repo_or_none is not None:
+    if (gathered.recorded or request.highlighted_records) and request.is_preview and record_repo_or_none is not None:
         # A preview has no eval, so it reads no term list for the person's
         # incident words. Notes and mistakes come from a record repo, whose
-        # term list is the person's own list of what to replace in them.
+        # term list is the person's own list of what to replace in them,
+        # and in the records of the highlighted steps.
         try:
             terms = read_term_list(record_repo_or_none / TERM_LIST_FILE_NAME)
         except (OSError, UnicodeDecodeError):
@@ -458,7 +487,21 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         gathered.count_of(notes_and_mistakes.KIND_NOTE),
         gathered.count_of(notes_and_mistakes.KIND_MISTAKE),
     )
-    released.evidence = evidence_header_of(report, reading, released, redactor, request.is_preview, recorded_counts)
+    header_entries = header_entries_of(reading, released)
+    records_carried: frozenset[int] = frozenset()
+    if request.highlighted_records:
+        result.asked_for_highlighted_records = True
+        records_carried = carry_highlighted_records(report, header_entries, reading.folders, released, redactor, result)
+    released.evidence = evidence_header_of(
+        report,
+        header_entries,
+        reading.folders,
+        released,
+        redactor,
+        request.is_preview,
+        recorded_counts,
+        records_carried,
+    )
     if gathered.recorded:
         work_block_of: dict[int, str | None] = {}
         work_block_ids = [str(work_block["id"]) for work_block in released.work_blocks]
@@ -492,8 +535,67 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         "notes": recorded_counts[0],
         "mistakes": recorded_counts[1],
         "activity_days": activity_days_of(released.activity),
+        "highlighted_records": len(records_carried),
     }
     return result
+
+
+def carry_highlighted_records(
+    report: IncidentReport | None,
+    header_entries: list[HeaderEntry],
+    folders: dict[str, list[Path]],
+    released: ReleasedTimeline,
+    redactor: Redactor,
+    result: MetadataExportResult,
+) -> frozenset[int]:
+    """Give each released entry a highlight covers its `record`, redacted; return the places of those that hold one.
+
+    `header_entries` and `released.entries` are in the same order. An
+    entry a highlight covers whose record cannot be read, or whose source
+    keeps none (goodall.attribution.step_records), has `record` set to
+    None, so a reader still sees that it was highlighted. Records that
+    could not be read are counted in a warning, never named.
+    """
+    indexes = highlighted_entry_indexes(report, header_entries, folders)
+    entries = []
+    for index in indexes:
+        entries.append(header_entries[index].entry)
+    problems: list[str] = []
+    records = step_records.records_of_steps(entries, folders, problems)
+    carried = set()
+    for index, record in zip(indexes, records, strict=True):
+        if record is None:
+            released.entries[index]["record"] = None
+            continue
+        released.entries[index]["record"] = redacted_record(record, redactor)
+        carried.add(index)
+    if problems:
+        result.warnings.append(highlighted_records_left_out_warning(len(problems)))
+    return frozenset(carried)
+
+
+def redacted_record(value: object, redactor: Redactor, key: str | None = None) -> object:
+    """A step's record with every text in it redacted, a dictionary's keys too.
+
+    Redactor.redact_value leaves a dictionary's keys alone, because a
+    transcript's keys are its format's. A tool's input is the agent's own,
+    and its keys can be anything, a file's name among them, so here they
+    pass through redaction like any other text. `key` is the key a value
+    sits under, which tells redact_value when a text is an id.
+    """
+    if isinstance(value, dict):
+        redacted_dictionary: dict[object, object] = {}
+        for item_key, item in value.items():
+            item_key_text = item_key if isinstance(item_key, str) else None
+            new_key = redactor.redact_text(item_key) if isinstance(item_key, str) else item_key
+            redacted_dictionary[new_key] = redacted_record(item, redactor, item_key_text)
+        return redacted_dictionary
+    if isinstance(value, list):
+        redacted_items = []
+        for item in value:
+            redacted_items.append(redacted_record(item, redactor, key))
+        return redacted_items
+    return redactor.redact_value(value, key)
 
 
 def activity_for_preview(request: MetadataExportRequest, problems: list[str]) -> WorkBlockActivity | None:
@@ -673,6 +775,8 @@ def read_preview(
     folders: dict[str, list[Path]] = {IN_CLAUDE_PROJECTS: [projects_folder]}
     if threads_by_folder:
         folders[IN_CODEX_HOME] = list(threads_by_folder)
+    if SOURCE_ANTIGRAVITY not in request.agent_apps_left_out:
+        folders[IN_GEMINI_FOLDER] = [antigravity_family.gemini_folder()]
     return TimelineRead(
         made_from=MADE_FROM_PREVIEW,
         entries=entries,
@@ -994,27 +1098,13 @@ def window_document(window: ContextWindow) -> dict[str, str | None]:
     }
 
 
-def evidence_header_of(
-    report: IncidentReport | None,
-    reading: TimelineRead,
-    released: ReleasedTimeline,
-    redactor: Redactor,
-    of_history: bool,
-    recorded_counts: tuple[int, int] = (0, 0),
-) -> EvidenceHeader:
-    """The evidence header for this export, from the timeline's entries and the export's own names for them.
-
-    `recorded_counts` is how many notes and how many mistakes recorded at
-    the time the export carries after the header: (0, 0) in the lowest
-    tier. Part 9 names the tier by what the export holds, never by what
-    was asked for, so it is exactly true of the files beside it.
-
-    `of_history` is true for a preview of the history on this Mac, which
-    has no eval: its header is worded for a person (goodall.export.evidence_header).
+def header_entries_of(reading: TimelineRead, released: ReleasedTimeline) -> list[HeaderEntry]:
+    """Each released entry as the evidence header sees it: the timeline's entry, with the export's session and project.
 
     `released.entries` holds one entry for each of `reading.entries` but
     goodall's own (released_timeline), in the same order, so the two are
-    walked together to give each entry its session and project.
+    walked together, and the place of a header entry is the place of its
+    released entry.
     """
     header_entries = []
     released_entries = iter(released.entries)
@@ -1031,6 +1121,31 @@ def evidence_header_of(
                 project if isinstance(project, str) else None,
             )
         )
+    return header_entries
+
+
+def evidence_header_of(
+    report: IncidentReport | None,
+    header_entries: list[HeaderEntry],
+    folders: dict[str, list[Path]],
+    released: ReleasedTimeline,
+    redactor: Redactor,
+    of_history: bool,
+    recorded_counts: tuple[int, int] = (0, 0),
+    records_carried: frozenset[int] = frozenset(),
+) -> EvidenceHeader:
+    """The evidence header for this export, from its entries (header_entries_of) and the export itself.
+
+    `recorded_counts` is how many notes and how many mistakes recorded at
+    the time the export carries after the header: (0, 0) in the lowest
+    tier. `records_carried` are the places of the entries whose record it
+    carries, redacted: the highlighted steps', in the tier above. Part 9
+    names the tier by what the export holds, never by what was asked for,
+    so it is exactly true of the files beside it.
+
+    `of_history` is true for a preview of the history on this Mac, which
+    has no eval: its header is worded for a person (goodall.export.evidence_header).
+    """
     rule_versions = released.about["rule_versions"]
     assert isinstance(rule_versions, dict)
     made_at = datetime.strptime(str(released.about["made_at"]), "%Y-%m-%dT%H:%MZ").replace(tzinfo=UTC)
@@ -1052,7 +1167,22 @@ def evidence_header_of(
     entered = entered_for_the_export(report)
     notes, mistakes = recorded_counts
     withheld = "every prompt, reply, tool input and output, title, address and path"
-    if notes + mistakes > 0:
+    if records_carried:
+        sharing_level = SHARING_LEVEL_WITH_ENTERED_AND_HIGHLIGHTED_RECORDS
+        left_out = []
+        if notes + mistakes > 0:
+            sharing_level = SHARING_LEVEL_WITH_ENTERED_RECORDED_AND_HIGHLIGHTED_RECORDS
+            left_out.append(
+                f"After this header come {notes_and_mistakes.counted_words(notes, mistakes)} the person recorded "
+                f"with goodall at the time, which passed redaction policy version {REDACTION_POLICY_VERSION}."
+            )
+        carries = "carries its record" if len(records_carried) == 1 else "carry their records"
+        left_out.append(
+            f"{counted(len(records_carried), 'highlighted steps')} {carries} in timeline.json, under `record`, "
+            f"after redaction policy version {REDACTION_POLICY_VERSION}."
+        )
+        left_out.append(f"Withheld: {withheld} outside the highlighted steps.")
+    elif notes + mistakes > 0:
         sharing_level = SHARING_LEVEL_WITH_RECORDED_ALONE
         if entered:
             sharing_level = SHARING_LEVEL_WITH_ENTERED_AND_RECORDED
@@ -1081,8 +1211,9 @@ def evidence_header_of(
         rule_versions=dict(rule_versions),
         built_at=made_at,
         of_history=of_history,
+        records_carried=records_carried,
     )
-    return build_evidence_header(report, header_entries, facts, redactor, reading.folders)
+    return build_evidence_header(report, header_entries, facts, redactor, folders)
 
 
 def work_block_holding(
@@ -1277,7 +1408,11 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
         building.mkdir()
         (building / TIMELINE_FILE_NAME).write_text(json.dumps(released.as_json(), indent=2) + "\n", encoding="utf-8")
         readme = readme_text(
-            released.about, released.evidence, released.notes_and_mistakes_markdown, released.activity is not None
+            released.about,
+            released.evidence,
+            released.notes_and_mistakes_markdown,
+            released.activity is not None,
+            holds_records_of_highlighted_steps(released),
         )
         (building / README_FILE_NAME).write_text(readme, encoding="utf-8")
         marker = {
@@ -1315,11 +1450,20 @@ def agent_apps_read_in_words(left_out: Sequence[str]) -> str:
     return agent_apps_in_words([source for source in TOOL_NAMES if source not in left_out])
 
 
+def holds_records_of_highlighted_steps(released: ReleasedTimeline) -> bool:
+    """True when some entry of the export carries its record: the tier of the highlighted steps' records."""
+    for entry in released.entries:
+        if entry.get("record") is not None:
+            return True
+    return False
+
+
 def readme_text(
     about: dict[str, object],
     evidence: EvidenceHeader | None = None,
     notes_and_mistakes_markdown: str = "",
     holds_activity: bool = False,
+    holds_records: bool = False,
 ) -> str:
     """The README.md that travels with the export: the evidence header, what is in it, and what it can still reveal.
 
@@ -1329,6 +1473,9 @@ def readme_text(
     and mistakes recorded at the time follow it, in the tier that carries
     them (`notes_and_mistakes_markdown`, empty otherwise). The README then
     says exactly which text the export holds, and that it holds no other.
+    `holds_records` is true in the tier that carries the highlighted steps'
+    records: then what it says the export does not hold is said of the
+    steps outside the highlights.
     """
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
@@ -1379,12 +1526,48 @@ def readme_text(
             "wrote, and none of the annotations recorded with goodall at the time."
         )
         not_in_it_note = "no annotation recorded with goodall at the time; "
+    not_in_it_opening = "No prompt"
+    records_in_it = ""
+    if holds_records:
+        opening = ""
+        if holds_persons_words:
+            opening = (
+                "It opens with what you entered when you made it (what happened, what was harmed, and your note on "
+                "each highlight), after redaction, in the Evidence section. "
+            )
+        annotations = ""
+        if holds_recorded:
+            annotations = "The annotations you recorded with goodall at the time follow, after redaction. "
+        holds_text = (
+            f"{opening}{annotations}It holds the records of the steps you highlighted, the words you and your "
+            "agents wrote in them, after redaction. It holds no other text you or your agents wrote."
+        )
+        # What the list below says is not in the export is true only of the steps outside the highlights.
+        not_in_it_opening = "Outside the highlighted steps: no prompt"
+        not_in_it_note = "" if holds_recorded else "no annotation recorded with goodall at the time; "
+        records_in_it = (
+            "\nEach step a highlight covers also has its `record`: the part of the raw record that step is (a "
+            "prompt, a reply, the agent's reasoning, a tool call with its input, or a tool's result), after "
+            "redaction, with the record's own ids, the tool's own name and any time to the second taken off. "
+            "A highlighted step whose record could not be read, or whose kind of record has none (ActivityWatch's "
+            "and goodall's own records), has `record` set to null. No other step has a `record`.\n"
+        )
     # The list under "What is not in it" is about the sessions and the
     # records. Words the person wrote themselves may name anything, and
     # redaction replaces only what its patterns find, so the README says so
     # rather than promise more than is true.
     own_words_note = ""
-    if holds_persons_words or holds_recorded:
+    if holds_records:
+        and_yours = ""
+        if holds_persons_words or holds_recorded:
+            and_yours = ", and the words you wrote yourself,"
+        own_words_note = (
+            f"\nThat is about the steps outside the highlights. The words of the highlighted steps' records{and_yours} "
+            "are in it as they were written, but for what the redaction policy's patterns replaced. They may still "
+            "name a person, a customer, a file or a project, and a tool's result may hold a whole file: read them "
+            "before you share this.\n"
+        )
+    elif holds_persons_words or holds_recorded:
         own_words = "what you entered when you made this export"
         if holds_recorded and holds_persons_words:
             own_words += ", and your annotations"
@@ -1461,10 +1644,10 @@ something only inside this export. A project is one git repository. A session in
 is in no repository, one goodall could not place, and every Codex session are in no project.
 A session whose folder has since been removed is placed by its path alone, so if that folder
 was a repository of its own inside another, its session is counted in the outer one.
-{agent_apps_note}{recorded_in_it}{activity_in_it}
+{agent_apps_note}{recorded_in_it}{records_in_it}{activity_in_it}
 ## What is not in it
 
-No prompt, reply, reasoning, tool input or tool output; {not_in_it_note}no window title or page
+{not_in_it_opening}, reply, reasoning, tool input or tool output; {not_in_it_note}no window title or page
 address; no file or folder path; no name of a repository, a project folder, a workstream, a
 person or a Mac; and no session id or work block id from the original records.
 {own_words_note}
@@ -1584,6 +1767,48 @@ def notes_or_mistakes_left_out_warning(unreadable_count: int) -> Failure:
         ),
         why="Which files they are is not shown here, because their names hold a contributor's id.",
         what_to_do_next=("Nothing needs doing to share what was exported. To see which records, run goodall logs."),
+    )
+
+
+def no_highlight_failure(incident_given: bool) -> Failure:
+    """The usage failure for asking for the highlighted steps' records with no highlight to say which steps."""
+    if incident_given:
+        what_happened = (
+            "Nothing was exported, because --highlighted-records was asked for and the incident file highlights no "
+            "step."
+        )
+    else:
+        what_happened = "Nothing was exported, because --highlighted-records was asked for without --incident."
+    return Failure(
+        kind="metadata_export_no_highlight",
+        what_happened=what_happened,
+        why=(
+            "That export holds the records of the steps you highlighted, and the highlights are in the incident "
+            "file. With none, it would hold no record."
+        ),
+        what_to_do_next=(
+            "Give --incident an incident file with at least one [[highlight]] naming the step or steps to share, or "
+            "leave --highlighted-records out. Then run the command again."
+        ),
+    )
+
+
+def highlighted_records_left_out_warning(problem_count: int) -> Failure:
+    """The warning for highlighted steps whose records could not be read: the export holds the rest.
+
+    Only the count is said, for the reason in timeline_not_built_failure.
+    """
+    return Failure(
+        kind="metadata_export_highlighted_records_left_out",
+        what_happened=(
+            f"Goodall could not read {problem_count} of the files the highlighted steps' records are in, so those "
+            "steps carry no record (their `record` is null)."
+        ),
+        why="Which files they are is not shown here, because their names hold folder names and session ids.",
+        what_to_do_next=(
+            "Nothing needs doing to share what was exported. If a file was moved or deleted since, the record is "
+            "gone from this Mac too."
+        ),
     )
 
 
@@ -1739,6 +1964,18 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
             "that opens with what you entered for it, then the annotations you recorded with goodall at the "
             "time, all redacted, and holds no other text you or your agents wrote,"
         )
+    records_carried = result.counts["highlighted_records"]
+    if records_carried > 0:
+        opening = "that holds "
+        if holds_persons_words:
+            opening = "that opens with what you entered for it, then holds "
+        annotations = ""
+        if recorded > 0:
+            annotations = "the annotations you recorded with goodall at the time and "
+        holds_text = (
+            f"{opening}{annotations}the records of the steps you highlighted, all redacted, and no other text you "
+            "or your agents wrote,"
+        )
     terminal.show_paragraph(f"Exported a copy of the timeline {holds_text} to {result.folder}.")
     made_from = "this eval"
     if result.made_from == MADE_FROM_PREVIEW:
@@ -1759,6 +1996,8 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     if result.has_highlights:
         highlighted_name = "Highlighted steps" if result.made_from == MADE_FROM_PREVIEW else "Highlighted entries"
         facts.append((highlighted_name, str(result.counts["highlighted_entries"])))
+    if records_carried > 0:
+        facts.append(("Highlighted steps with their records", f"{records_carried}, redacted"))
     facts.append(("Sessions", str(result.counts["sessions"])))
     facts.append(("Projects", str(result.counts["projects"])))
     if result.made_from != MADE_FROM_PREVIEW:
@@ -1780,8 +2019,12 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
             "Goodall recorded none of your activity inside a work block in these days, so this export is the same "
             "as one made without asking for it."
         )
+    if result.asked_for_highlighted_records and records_carried == 0:
+        terminal.show_paragraph(
+            "None of the highlighted steps has a record goodall could read, so this export holds no record."
+        )
     rest = "Everything else in it is times, durations and words from goodall's fixed lists."
-    if recorded == 0 and not holds_persons_words:
+    if recorded == 0 and not holds_persons_words and records_carried == 0:
         rest = "It holds only times, durations and words from goodall's fixed lists."
     terminal.show_paragraph(
         f"{rest} Those can still show when and how long you were at work. Read README.md and timeline.json in that "
