@@ -236,9 +236,14 @@ there, the first command in the plan has Homebrew install it:
 - **Never `/Users/Shared`**: every account can write there.
 - **No password is on any command line**, where any program on the Mac
   could read it. `-password -` makes `sysadminctl` ask for the new
-  account's password; `-adminPassword -` makes it ask for yours, which it
-  needs to give the new account a secure token on a Mac with FileVault.
-  `sudo` asks for yours first.
+  account's password; `-adminPassword -` makes it ask for yours. `sudo`
+  asks for yours first.
+- **No secure token on a Mac with FileVault.** The account this makes gets
+  no secure token (seen on a real Mac, 2026-12-16), and `sysadminctl` warns
+  "No clear text password or interactive option was specified (adduser,
+  change/reset password will not allow user to use FDE)". After a restart,
+  unlock the disk with your own account, then sign in to the eval account.
+  goodall-nxxw works out whether the install can give it a token.
 - **A standard account**: `sysadminctl` makes an administrator only with
   `-admin`, which goodall never passes.
 - **Every staged file is readable by every account.** The answers file holds
@@ -439,7 +444,7 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 1. `sudo env UV_TOOL_DIR=... UV_TOOL_BIN_DIR=... UV_PYTHON_INSTALL_DIR=... uv tool install --managed-python` installs goodall at `/usr/local/goodall/bin/goodall`, with its Python under `/usr/local/goodall/python`, every file owned by root and not writable by others, and a standard account can run it.
 - [ ] 2. `/usr/sbin/sysadminctl -addUser <name> -password - -adminUser <administrator> -adminPassword -`, run with `sudo` and the terminal handed over, asks in the terminal for the administrator's password and for the new account's password (once or twice?), and creates the account. Note exactly what it prints. If it does not, try `interactive` in place of `-adminUser ... -adminPassword -`.
 - [ ] 3. The account it creates is a standard account (`id -Gn <name>` has no `admin`), with its home folder at `/Users/<name>`.
-- [ ] 4. On a Mac with FileVault: `sysadminctl -secureTokenStatus <name>` says the new account has a secure token, and it can unlock the disk at startup (Q79).
+- [x] 4. On a Mac with FileVault: `sysadminctl -secureTokenStatus <name>` says whether the new account has a secure token (Q79). Answered 2026-12-16 on a real Mac: it has none, so it cannot unlock the disk at startup (goodall-nxxw).
 - [ ] 5. `sudo` asks for the password once and remembers it for the six `install` commands and `sysadminctl`, so the administrator is asked at most three times in all.
 - [ ] 6. `/usr/bin/install -o root -g wheel -m <mode>` leaves each staged file owned by root:wheel with that mode, and `install -d` makes `/Library/Application Support/goodall` the same way.
 - [ ] 7. What macOS shows at the new account's first sign-in (its own setup screens), and whether the first-run LaunchAgent runs only after them.
