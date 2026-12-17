@@ -11,11 +11,18 @@ from pathlib import Path
 
 import pytest
 
-from goodall.capture import records
-from goodall.capture.agent_session_copies import APP_FAMILIES, GoodallStartedCopy, how_to_copy_goodall_started
+from goodall.capture import claude_family, records
+from goodall.capture.agent_session_copies import (
+    APP_FAMILIES,
+    GoodallStartedCopy,
+    how_to_copy_goodall_started,
+    is_fork_of_goodall_started_session,
+)
 from goodall.capture.source_applications import AgentSession, AppFamily
 
 CLAUDE_SESSION_ID = "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"
+# A session made by `claude --resume CLAUDE_SESSION_ID --fork-session`.
+FORKED_SESSION_ID = "6e7f8091-a2b3-4c4d-9e5f-60718293a4b5"
 ANTIGRAVITY_CONVERSATION_ID = "8d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a"
 CODEX_THREAD_ID = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
 
@@ -79,12 +86,17 @@ def test_a_work_block_record_that_names_no_agent_session_names_none_for_any_app_
     assert app_family.ids_named_in_record(record) == ()
 
 
-def write_headless_run(folder: Path, agent_session_id: str) -> AgentSession:
+def write_headless_run(folder: Path, agent_session_id: str, forked_from: str | None = None) -> AgentSession:
     """A folder holding what goodall's own headless, one-prompt, tools-off Claude run writes, named for the session.
 
     Every family is shown the same folder, so a family that answers yes
     for it is one whose sessions a goodall-started record can take out of
     `transcripts/`. Every value is synthetic.
+
+    With `forked_from`, it is instead what `claude --resume <forked_from>
+    --fork-session` writes for the copied opening: the same lines under the
+    new session's id, the assistant line naming the session it was asked in
+    as its `requestSessionId` (Beads memory claude-fork-session-transcript-2026-12-16).
     """
     lines = [
         {
@@ -102,6 +114,8 @@ def write_headless_run(folder: Path, agent_session_id: str) -> AgentSession:
             "message": {"role": "assistant", "content": [{"type": "text", "text": "A synthetic summary."}]},
         },
     ]
+    if forked_from is not None:
+        lines[1]["requestSessionId"] = forked_from
     folder.mkdir(parents=True)
     contents = ""
     for line in lines:
@@ -154,3 +168,42 @@ def test_a_goodall_started_session_a_person_resumed_is_copied_apart_only_when_it
         assert how_to_copy is GoodallStartedCopy.APART
     else:
         assert how_to_copy is GoodallStartedCopy.AS_THE_PERSONS_AND_NOTED
+
+
+@pytest.mark.parametrize("app_family", APP_FAMILIES, ids=lambda app_family: app_family.name)
+def test_a_fork_of_a_session_goodall_started_is_goodalls_too(app_family: AppFamily, tmp_path: Path) -> None:
+    # No record names the fork, but it opens with what goodall gave the
+    # model, which may hold a note's prose (ADR 0031).
+    agent_session = write_headless_run(tmp_path / "sessions", FORKED_SESSION_ID, forked_from=CLAUDE_SESSION_ID)
+    goodall_started = {(app_family.name, CLAUDE_SESSION_ID)}
+
+    is_fork = is_fork_of_goodall_started_session(app_family, agent_session, goodall_started)
+
+    assert is_fork is OPENS_AS_GOODALL_RUN_FOR_EACH_FAMILY[app_family.name]
+
+
+@pytest.mark.parametrize("app_family", APP_FAMILIES, ids=lambda app_family: app_family.name)
+def test_a_fork_of_a_session_no_record_names_as_goodalls_is_the_persons(app_family: AppFamily, tmp_path: Path) -> None:
+    # A person's own headless run that they forked is their work.
+    agent_session = write_headless_run(tmp_path / "sessions", FORKED_SESSION_ID, forked_from=CLAUDE_SESSION_ID)
+
+    assert not is_fork_of_goodall_started_session(app_family, agent_session, set())
+
+
+def test_a_session_that_names_goodalls_session_but_does_not_open_as_its_run_is_the_persons(tmp_path: Path) -> None:
+    # The copied opening is what bears the fork out, as a record is borne out.
+    folder = tmp_path / "sessions"
+    folder.mkdir()
+    lines = [
+        {"type": "user", "entrypoint": "cli", "sessionId": FORKED_SESSION_ID, "message": {"content": "Hello."}},
+        {"type": "assistant", "requestSessionId": CLAUDE_SESSION_ID, "message": {"content": []}},
+    ]
+    contents = ""
+    for line in lines:
+        contents += json.dumps(line) + "\n"
+    (folder / f"{FORKED_SESSION_ID}.jsonl").write_text(contents)
+    agent_session = AgentSession(id=FORKED_SESSION_ID, folder=folder)
+
+    goodall_started = {("Claude", CLAUDE_SESSION_ID)}
+
+    assert not is_fork_of_goodall_started_session(claude_family.APP_FAMILY, agent_session, goodall_started)

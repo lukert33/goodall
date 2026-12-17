@@ -588,6 +588,51 @@ def test_a_session_with_no_transcript_or_an_empty_one_does_not_open_as_goodalls_
     assert not claude_family.opens_as_goodall_run(folders.agent_session)
 
 
+# The session a fork was made from. `claude --resume <id> --fork-session`
+# copies the opening under the new id, and its assistant line names the
+# session it was asked in (Beads memory claude-fork-session-transcript-2026-12-16).
+PARENT_SESSION = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+
+
+def forked_reply(request_session: str) -> bytes:
+    """An assistant record copied into a fork, naming the session it was asked in."""
+    return record(
+        STARTED_AT,
+        type="assistant",
+        entrypoint="sdk-cli",
+        requestSessionId=request_session,
+        message={"role": "assistant", "content": [TEXT_BLOCK]},
+    )
+
+
+def test_a_fork_names_the_session_it_was_made_from(folders: Folders) -> None:
+    folders.transcript.write_bytes(prompt("sdk-cli") + forked_reply(PARENT_SESSION) + prompt("cli", "Go on."))
+
+    assert claude_family.forked_from(folders.agent_session) == PARENT_SESSION
+
+
+def test_a_session_that_was_not_forked_names_no_session(folders: Folders) -> None:
+    folders.transcript.write_bytes(HEADLESS_RUN)
+    assert claude_family.forked_from(folders.agent_session) is None
+
+    # A request made in the session itself is not a fork.
+    folders.transcript.write_bytes(prompt("sdk-cli") + forked_reply(CLAUDE_SESSION))
+    assert claude_family.forked_from(folders.agent_session) is None
+
+
+def test_only_the_opening_is_read_for_the_session_a_fork_was_made_from(folders: Folders) -> None:
+    # What goodall gave the model is in the opening; a later line naming
+    # another session says nothing about how this one began.
+    later = prompt("cli", "Now fix the bug.") + forked_reply(PARENT_SESSION)
+    folders.transcript.write_bytes(HEADLESS_RUN + later)
+
+    assert claude_family.forked_from(folders.agent_session) is None
+
+
+def test_a_session_with_no_transcript_names_no_session_it_was_forked_from(folders: Folders) -> None:
+    assert claude_family.forked_from(folders.agent_session) is None
+
+
 # ---------------------------------------------------------------------------
 # The Claude Code version a work block's sessions ran (goodall-79i)
 

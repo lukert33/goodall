@@ -53,7 +53,8 @@ Decisions a reader would otherwise reverse-engineer:
   when the agent session was used and are passed over, as is a line that
   is not JSON. Nothing else is read from a record, except by
   opens_as_goodall_run, which reads the opening records' `type`,
-  `entrypoint` and the kinds of their content blocks, and by
+  `entrypoint` and the kinds of their content blocks, by forked_from,
+  which reads the opening assistant records' `requestSessionId`, and by
   claude_code_version_inside, which reads `version`. Nothing read from a
   record is ever printed or stored, except that version, which goes into
   the work block's record.
@@ -556,21 +557,78 @@ def opens_as_goodall_run(agent_session: AgentSession) -> bool:
     goodall's, so such a record cannot move the person's work out of
     `transcripts/` (goodall.capture.agent_session_copies).
 
-    Read in order, among the records whose `type` is "user" or "assistant"
-    (a user record marked `isMeta` is Claude Code's own and passed over),
-    the first must be a user record written headless (`entrypoint` is
-    HEADLESS_ENTRYPOINT) carrying a prompt, and no assistant record before
-    the next prompt may hold a `tool_use` block. Only that opening is read,
-    on purpose: a person may resume goodall's session and work in it with
-    tools, and it still opens with what goodall gave the model.
+    The opening (read_opening) must begin with a user record written
+    headless (`entrypoint` is HEADLESS_ENTRYPOINT) carrying a prompt, and no
+    assistant record in it may hold a `tool_use` block. Only the opening is
+    read, on purpose: a person may resume goodall's session and work in it
+    with tools, and it still opens with what goodall gave the model.
 
     The trap: a person's own headless one-prompt run with tools off opens
     the same way. Never raises: a transcript that is missing or cannot be
-    read is False, a line that is not a JSON object is passed over, and a
-    line nested too deep to parse makes it False.
+    read is False, as is one with a line nested too deep to parse in its
+    opening.
+    """
+    opening = read_opening(agent_session)
+    if not opening:
+        return False
+    first = opening[0]
+    if first.get("type") != "user" or first.get("entrypoint") != HEADLESS_ENTRYPOINT:
+        return False
+    if not carries_a_prompt(first):
+        return False
+    for record in opening[1:]:
+        if record.get("type") == "assistant" and holds_a_tool_use(record):
+            return False
+    return True
+
+
+def forked_from(agent_session: AgentSession) -> str | None:
+    """The id of the session this one was forked from, when its opening says so; None otherwise.
+
+    `claude --resume <id> --fork-session` writes a new transcript, under a
+    new session id, that copies the earlier session's records, each with
+    the new id. The one trace of where they came from is the copied
+    assistant record, which gains a `requestSessionId` naming the session
+    the model was asked in; a session's own assistant records carry none
+    (hand test, Claude Code 2.1.326, Beads memory
+    claude-fork-session-transcript-2026-12-16). So the first assistant
+    record in the opening that names another session names the one it was
+    forked from. Only the opening is read, as opens_as_goodall_run reads
+    it: it is what goodall gave the model that matters. A fork of a fork
+    names the session the copied record was first asked in, so it leads to
+    the same session.
+
+    Trap: `requestSessionId` is not documented by Claude Code, so a version
+    that drops it makes every fork look like a session of its own. Never
+    raises.
+    """
+    opening = read_opening(agent_session)
+    if opening is None:
+        return None
+    for record in opening:
+        if record.get("type") != "assistant":
+            continue
+        request_session = record.get("requestSessionId")
+        if isinstance(request_session, str) and request_session != agent_session.id:
+            return request_session
+    return None
+
+
+def read_opening(agent_session: AgentSession) -> list[dict[str, object]] | None:
+    """The transcript's opening: its user and assistant records, from the first up to the next prompt.
+
+    A user record marked `isMeta` is Claude Code's own, and is passed over,
+    as are records of any other `type` and lines that are not JSON objects.
+    The opening ends before the first prompt that follows the first record
+    (carries_a_prompt), so a long session is not read to its end.
+
+    None when the transcript cannot be read, or a line in the opening is
+    nested too deep for Python's json to parse (it raises RecursionError,
+    not ValueError): such a line could hide a tool use, so nothing about
+    the opening can be said. Never raises.
     """
     transcript = agent_session.folder / f"{agent_session.id}.jsonl"
-    seen_the_prompt = False
+    opening: list[dict[str, object]] = []
     try:
         with transcript.open("rb") as lines:
             for line in lines:
@@ -579,28 +637,17 @@ def opens_as_goodall_run(agent_session: AgentSession) -> bool:
                 except ValueError:
                     continue
                 except RecursionError:
-                    # A line nested too deep for Python's json to parse.
-                    # It could hide a tool use, so it is not passed over:
-                    # the session is taken for the person's own.
-                    return False
+                    return None
                 if not isinstance(record, dict) or record.get("type") not in ("user", "assistant"):
                     continue
                 if record.get("type") == "user" and record.get("isMeta") is True:
                     continue
-                if not seen_the_prompt:
-                    if record.get("type") != "user" or record.get("entrypoint") != HEADLESS_ENTRYPOINT:
-                        return False
-                    if not carries_a_prompt(record):
-                        return False
-                    seen_the_prompt = True
-                elif record.get("type") == "user" and carries_a_prompt(record):
-                    # The next prompt: the opening is over.
-                    return True
-                elif record.get("type") == "assistant" and holds_a_tool_use(record):
-                    return False
+                if opening and record.get("type") == "user" and carries_a_prompt(record):
+                    break
+                opening.append(record)
     except OSError:
-        return False
-    return seen_the_prompt
+        return None
+    return opening
 
 
 def message_content(record: dict[str, object]) -> object:
@@ -753,4 +800,5 @@ APP_FAMILY = AppFamily(
     copied_places=copied_places,
     ids_named_in_record=ids_named_in_record,
     opens_as_goodall_run=opens_as_goodall_run,
+    forked_from=forked_from,
 )

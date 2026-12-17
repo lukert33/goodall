@@ -36,6 +36,8 @@ OTHER_PROJECT_FOLDER_NAME = "-Users-ada-elsewhere"
 CODE_TAB_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
 TERMINAL_SESSION = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
 EARLIER_SESSION = "c3d4e5f6-0718-4a2b-9c3d-4e5f60718293"
+# A session made by forking another with `claude --resume <id> --fork-session`.
+FORKED_SESSION = "6e7f8091-a2b3-4c4d-9e5f-60718293a4b5"
 
 # What each agent app writes in a record's `entrypoint` field.
 CODE_TAB_ENTRYPOINT = "claude-desktop"
@@ -846,15 +848,20 @@ def test_a_codex_thread_compressed_before_its_copy_was_made_is_copied_as_it_is_w
 # Sessions goodall started itself, and a record that claims one falsely
 
 
-def headless_run_lines(claude_session: str, moment: datetime) -> bytes:
+def headless_run_lines(claude_session: str, moment: datetime, forked_from: str | None = None) -> bytes:
     """A transcript as goodall's own headless, one-prompt, tools-off `claude -p` run writes it.
+
+    With `forked_from`, the opening of a fork of that run instead: what
+    `claude --resume <forked_from> --fork-session` copies, under the new
+    session's id, its assistant line naming `forked_from` as its
+    `requestSessionId` (Beads memory claude-fork-session-transcript-2026-12-16).
 
     The record types, in order, and their `entrypoint`, are those of a real
     run seen in the development account on 2026-12-09, keys only; every
     value here is synthetic.
     """
     timestamp = moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    lines = [
+    lines: list[dict[str, object]] = [
         {"type": "queue-operation", "operation": "enqueue", "sessionId": claude_session, "timestamp": timestamp},
         {"type": "queue-operation", "operation": "dequeue", "sessionId": claude_session, "timestamp": timestamp},
         {"type": "attachment", "entrypoint": "sdk-cli", "sessionId": claude_session, "timestamp": timestamp},
@@ -875,6 +882,8 @@ def headless_run_lines(claude_session: str, moment: datetime) -> bytes:
         },
         {"type": "system", "entrypoint": "sdk-cli", "sessionId": claude_session, "timestamp": timestamp},
     ]
+    if forked_from is not None:
+        lines[5]["requestSessionId"] = forked_from
     contents = b""
     for line in lines:
         contents += json.dumps(line).encode("utf-8") + b"\n"
@@ -1012,6 +1021,48 @@ def test_a_session_goodall_started_and_a_person_resumed_in_the_work_block_is_sti
     assert files_and_bytes(goodall_started_copies(eval_account)) == {
         f"{PROJECT_FOLDER_NAME}/{started.agent_session_id}.jsonl": contents,
     }
+    assert "WARN" not in stop.standard_error
+
+
+def test_a_fork_a_person_made_of_a_session_goodall_started_is_kept_apart_from_transcripts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `claude --resume <goodall's session> --fork-session` writes a new
+    # transcript, under an id no record names, that opens with what goodall
+    # gave the model (hand test 2026-12-16, goodall-qroj). That may hold a
+    # note's prose, so it must stay out of transcripts/ and the Scout
+    # export (ADR 0031), as goodall's own session does when resumed.
+    eval_account = make_eval_account(tmp_path)
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    started = goodall_started_sessions.start_goodall_session(
+        eval_account.log_directory, BLOCK_START + timedelta(minutes=2), "work_block_summary"
+    )
+    goodall_started_sessions.end_goodall_session(eval_account.log_directory, started)
+    write_session_file(
+        eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{started.agent_session_id}.jsonl",
+        headless_run_lines(started.agent_session_id, BLOCK_START + timedelta(minutes=2)),
+        BLOCK_START + timedelta(minutes=2),
+    )
+    assert (
+        run_hook(eval_account, monkeypatch, "UserPromptSubmit", BLOCK_START + timedelta(minutes=10), FORKED_SESSION)
+        == 0
+    )
+    fork_contents = headless_run_lines(
+        FORKED_SESSION, BLOCK_START + timedelta(minutes=2), forked_from=started.agent_session_id
+    )
+    fork_contents += record_line(FORKED_SESSION, BLOCK_START + timedelta(minutes=10), TERMINAL_ENTRYPOINT)
+    write_session_file(
+        eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{FORKED_SESSION}.jsonl",
+        fork_contents,
+        BLOCK_START + timedelta(minutes=10),
+    )
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert files_and_bytes(eval_account.copied_transcripts) == {}
+    copied_apart = files_and_bytes(goodall_started_copies(eval_account))
+    assert copied_apart[f"{PROJECT_FOLDER_NAME}/{FORKED_SESSION}.jsonl"] == fork_contents
     assert "WARN" not in stop.standard_error
 
 
