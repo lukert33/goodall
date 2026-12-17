@@ -222,6 +222,7 @@ def main(arguments: list[str]) -> int:
             print(f"cannot close {arguments[1]}: {len(open_children)} open child issue(s)", file=sys.stderr)
             return 1
         issue["status"] = "closed"
+        issue["close_reason"] = first_option_value(arguments, ["--reason"])
 
     elif command == "ready":
         print(json.dumps(ready_issues(issues, arguments)))

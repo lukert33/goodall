@@ -1,5 +1,8 @@
 """Every comment of the owner's on an open pull request, and where each one stands (goodall-arl4).
 
+Since goodall-vx7h pull requests merged in the last few days are read too, by
+`tools/factory/factory_merged.py`, which reuses `read_one_pull_request` and `states_on` below.
+
 Why this exists. On 2026-12-08 the owner left seven inline review comments
 on a pull request, and five and a half hours later nothing had acted on
 them or said so. The send-back (`tools/factory/factory_feedback.py`) then read only
@@ -133,6 +136,8 @@ class OpenPullRequest:
     comments: list[PullRequestComment]
     # Raised when the inline comments or reviews could not be read: those comments are missing.
     unread: str = ""
+    # When it merged into main, for a pull request read from the merged list (`tools/factory/factory_merged.py`).
+    merged_at: str = ""
 
 
 @dataclass
@@ -142,6 +147,7 @@ class OwnerComment:
     state: str  # ANSWERED, QUEUED or UNQUEUED
     issue_id: str = ""  # the issue that queues it, when it is queued
     reason: str = ""  # why it is not queued, when it is not
+    closed_issue_id: str = ""  # a closed issue that named it, when one did and nothing answered it
 
 
 @dataclass
@@ -286,13 +292,32 @@ def look_at_github() -> Reading:
         )
     pull_requests: list[OpenPullRequest] = []
     for listed in json.loads(output):
-        url = str(listed.get("url") or "")
-        number = int(listed.get("number") or 0)
-        files: list[str] = []
-        for changed in listed.get("files") or []:
-            files.append(str(changed.get("path") or ""))
-        comments = conversation_comments(listed)
-        unread = ""
+        pull_requests.append(read_one_pull_request(listed, warnings))
+    return Reading(pull_requests, owner, warnings)
+
+
+def read_one_pull_request(
+    listed: dict[str, object], warnings: list[str], kept: dict[str, tuple[str, list[PullRequestComment]]] | None = None
+) -> OpenPullRequest:
+    """One entry of `gh pr list`, with its inline comments and reviews read by two REST calls.
+
+    `kept` is a caller's memory of pull requests it has read, keyed by address, each with the
+    `updatedAt` it had and the inline comments and reviews found then. A pull request whose
+    `updatedAt` is unchanged is not read again, because any new comment changes it. The merged list
+    (`tools/factory/factory_merged.py`) uses it, so a pass every minute does not make two calls for
+    each of days of merged pull requests. An entry with no `updatedAt` is always read.
+    """
+    url = str(listed.get("url") or "")
+    number = int(str(listed.get("number") or 0))
+    files: list[str] = []
+    for changed in listed.get("files") or []:  # type: ignore[attr-defined]
+        files.append(str(changed.get("path") or ""))
+    comments = conversation_comments(listed)
+    unread = ""
+    updated_at = str(listed.get("updatedAt") or "")
+    if kept is not None and updated_at and url in kept and kept[url][0] == updated_at:
+        comments += kept[url][1]
+    else:
         api_path = f"repos/{repository_of(url)}/pulls/{number}"
         inline_items = rest_items(f"{api_path}/comments")
         review_items = rest_items(f"{api_path}/reviews")
@@ -300,13 +325,20 @@ def look_at_github() -> Reading:
             unread = f"the inline review comments and reviews on {url} could not be read"
             warnings.append(f"The {unread}, so the owner's comments among them are not in this list.")
         else:
-            comments += inline_comments(inline_items) + review_summaries(review_items)
-        pull_requests.append(
-            OpenPullRequest(
-                number, url, str(listed.get("title") or ""), str(listed.get("headRefName") or ""), files, comments
-            )
-        )
-    return Reading(pull_requests, owner, warnings)
+            found = inline_comments(inline_items) + review_summaries(review_items)
+            comments += found
+            if kept is not None and updated_at:
+                kept[url] = (updated_at, found)
+    return OpenPullRequest(
+        number,
+        url,
+        str(listed.get("title") or ""),
+        str(listed.get("headRefName") or ""),
+        files,
+        comments,
+        unread,
+        str(listed.get("mergedAt") or ""),
+    )
 
 
 # --- Telling the owner's comments apart ------------------------------------------
@@ -409,6 +441,7 @@ def states_on(pull_request: OpenPullRequest, owner: str, blocked_because: str = 
                     pull_request,
                     UNQUEUED,
                     reason=f"{closed_by}, which queued it, was closed with no answer under the comment",
+                    closed_issue_id=closed_by,
                 )
             )
         else:
@@ -440,7 +473,7 @@ def as_json(reading: Reading, states: list[OwnerComment]) -> str:
 def as_text(reading: Reading, states: list[OwnerComment]) -> str:
     lines: list[str] = []
     if not states:
-        lines.append("The owner has no comments on an open pull request.")
+        lines.append("The owner has no comments on an open or recently merged pull request.")
     for item in states:
         if item.state == ANSWERED:
             lines.append(f"- answered: {item.comment.url}")
