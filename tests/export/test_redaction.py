@@ -13,6 +13,7 @@ limits honest.
 run `uv run python tests/export/test_redaction.py`.
 """
 
+import json
 import time
 from pathlib import Path
 
@@ -21,9 +22,11 @@ from redaction_corpus import (
     ALL_RULES,
     KNOWN_MISSES,
     PLANTED_ITEMS,
+    PLANTED_VALUES,
     SECRETS,
     TERM_LIST_TEXT,
     PlantedItem,
+    PlantedValue,
 )
 
 from goodall.export.redaction import (
@@ -53,8 +56,20 @@ def is_found(item: PlantedItem) -> bool:
     return True
 
 
+def is_value_found(planted_value: PlantedValue) -> bool:
+    """`is_found` for an item held in a dictionary: the same test, on the value written out as JSON."""
+    after = json.dumps(Redactor(CORPUS_TERMS).redact_value(planted_value.value))
+    for private in planted_value.must_remove:
+        if private in after:
+            return False
+    for public in planted_value.must_keep:
+        if public not in after:
+            return False
+    return True
+
+
 def recall_per_rule() -> dict[str, tuple[int, int]]:
-    """For each rule, how many of its planted items were found, and how many were planted."""
+    """For each rule, how many of its planted items and values were found, and how many were planted."""
     recall: dict[str, tuple[int, int]] = {}
     for rule in ALL_RULES:
         found = 0
@@ -64,6 +79,12 @@ def recall_per_rule() -> dict[str, tuple[int, int]]:
                 continue
             total += 1
             if is_found(item):
+                found += 1
+        for planted_value in PLANTED_VALUES:
+            if planted_value.rule != rule:
+                continue
+            total += 1
+            if is_value_found(planted_value):
                 found += 1
         recall[rule] = (found, total)
     return recall
@@ -101,6 +122,29 @@ def test_no_planted_secret_survives_when_the_whole_corpus_is_redacted_by_one_red
         if item.rule == SECRETS:
             for private in item.must_remove:
                 assert private not in everything
+
+
+@pytest.mark.parametrize("planted_value", PLANTED_VALUES, ids=lambda planted_value: json.dumps(planted_value.value))
+def test_every_planted_value_is_found_in_the_dictionary_that_holds_it(planted_value: PlantedValue) -> None:
+    assert is_value_found(planted_value), json.dumps(Redactor(CORPUS_TERMS).redact_value(planted_value.value))
+
+
+def test_settings_and_counts_under_a_key_named_like_a_secret_are_kept_as_they_were() -> None:
+    # The same limits as a name and a value in one text: a value shorter
+    # than 6 characters is a setting, and a whole number under a name with
+    # "token" in it is a count of tokens.
+    value = {
+        "usage": {"input_tokens": 10, "cache_read_input_tokens": 1234567, "output_tokens": 5},
+        "max_tokens": "100000",
+        "token": "auto",
+        "password_required": True,
+        "secret_rotation_days": 90,
+        "elapsed_ms": 1234567890123,
+    }
+
+    after = Redactor([]).redact_value(value)
+
+    assert after == value
 
 
 @pytest.mark.parametrize(("what", "text", "survives"), KNOWN_MISSES)

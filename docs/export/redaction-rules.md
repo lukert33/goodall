@@ -18,11 +18,11 @@ to a public dataset that relied on pattern rules.
 | Rule | Finds | Becomes |
 |---|---|---|
 | Secrets, in a known key format | The key formats in `src/goodall/core/quoting.py` (Anthropic, OpenAI, GitHub, AWS access key ids, Slack, Google, 1Password, JSON Web Tokens), and a PEM private key from its first line to its last | `[SECRET_n]` |
-| Secrets, named like a secret | The value given to a name holding `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential` (`DB_PASSWORD=...`, `"api_key": "..."`), when it is 6 characters or longer; what follows `Authorization: Bearer`, `Basic` or `Token`; and `Bearer` followed by 16 or more characters | `[SECRET_n]` |
+| Secrets, named like a secret | The value given to a name holding `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential` (`DB_PASSWORD=...`, `"api_key": "..."`), when it is 6 characters or longer; the whole of a text or whole number, 6 characters or longer, held under a dictionary key with such a name (`{"password": "..."}` in a tool's arguments); what follows `Authorization: Bearer`, `Basic` or `Token`; and `Bearer` followed by 16 or more characters | `[SECRET_n]` |
 | Secrets, by shape alone | Any run of 20 or more letters, digits, `-`, `_` and `+` that holds both a letter and a digit | `[SECRET_n]` |
 | Email addresses | The shape of the email pattern in `src/goodall/capture/records.py`, written again in `src/goodall/export/redaction.py` so that long runs of text are quick to read; change both together | `[EMAIL_n]` |
 | Phone numbers | Three written forms: `+` and a country code (`+44 7700 900123`); North American (`202-555-0143`, `(202) 555-0143`, `202.555.0143`); and starting with `0` with spaces or hyphens (`020 7946 0958`) | `[PHONE_n]` |
-| Card numbers | 13 to 19 digits, alone or in groups parted by single spaces or hyphens, that pass the Luhn check | `[CARD_n]` |
+| Card numbers | 13 to 19 digits, alone or in groups parted by single spaces or hyphens, that pass the Luhn check, in a text or stored as a whole number | `[CARD_n]` |
 | IP addresses | IPv4 and IPv6 addresses, except this Mac's own (`127.0.0.1`, `::1`) and `0.0.0.0` | `[IP_n]` |
 | URLs | Anything with a scheme and `://`. The scheme and host (and port) are kept; the path, query and fragment become `[PATH]`; a user name and password before the host are dropped. A short git remote (`git@host:owner/repository.git`) keeps its host | `https://host/[PATH]` |
 | Home folders | The user name after `/Users/` and `/home/`, after `\Users\`, and in the folder names Claude Code makes from a path (`-Users-name-...`). `/Users/Shared` is kept | `/Users/[USER]/` |
@@ -64,7 +64,8 @@ is still missed, so this list stays true.
   dispute, where someone lives, what a customer said, a street address.
 - **Secrets with no pattern**: a short password with no name beside it; a
   password given to a command (`curl -u name:password`); a key made only of
-  letters, slashes and plus signs with no name beside it.
+  letters, slashes and plus signs with no name beside it; a card number
+  stored as a number with a decimal point (`4111111111111111.0`).
 - **Identifiers written differently**: an email address in words ("ada at
   example dot com"); in an address that follows another with no space
   between, anything more than 64 characters before its `@`; a phone number with no separators or in words; a web
@@ -96,7 +97,8 @@ Where a rule has to guess, it guesses toward replacing.
 - A value after a name such as `token` or `password` is replaced even when
   it is code (`password = read_password()`).
 - About one 13-to-19-digit number in ten passes the Luhn check by chance
-  and becomes `[CARD_n]`. A version string with four parts (`1.2.3.4`)
+  and becomes `[CARD_n]`, a time in milliseconds stored as a number among
+  them. A version string with four parts (`1.2.3.4`)
   becomes `[IP_n]`.
 
 Fields that are ids by their name (`id`, `uuid`, `model`, and names ending
@@ -134,6 +136,10 @@ The text around it is redacted as usual. The cost: a person's own text
 that is exactly such a note keeps its date. The version stays 0, as it
 did when timestamps were kept: no export held the note before.
 
+A secret or card number stored as a number becomes a text placeholder,
+so the value changes type. A field of Inspect's format that must hold a
+number and holds one of these makes a transcript Inspect refuses.
+
 If a redaction still makes a transcript Inspect refuses,
 the export stops, writes nothing, and says to look in the term list.
 
@@ -169,16 +175,17 @@ found. With `--json`, the same counts are under `redaction`:
 
 `tests/export/redaction_corpus.py` is a made-up corpus: Claude Code
 transcript lines with private-looking items planted in prompts, replies,
-tool calls and tool results. Recall is the share of a rule's planted items
+tool calls and tool results, and in a tool call's arguments as a dictionary
+(a password under its own key, a card number stored as a number). Recall is the share of a rule's planted items
 that are gone after redaction, with what must stay still there.
 `uv run python tests/export/test_redaction.py` prints it.
 
 | Rule | Planted | Found |
 |---|---|---|
-| Secrets | 21 | 21 |
+| Secrets | 26 | 26 |
 | Email addresses | 5 | 5 |
 | Phone numbers | 8 | 8 |
-| Card numbers | 6 | 6 |
+| Card numbers | 10 | 10 |
 | IP addresses | 7 | 7 |
 | URLs | 8 | 8 |
 | Home folders | 6 | 6 |
