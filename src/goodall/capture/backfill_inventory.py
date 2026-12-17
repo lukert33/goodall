@@ -147,7 +147,8 @@ Antigravity family finds them for a work block
 `~/.gemini` (`antigravity/`, `antigravity-cli/`, `antigravity-ide/`), a
 conversation for each `brain/<id>/` or `conversations/<id>.db`. What is
 read, and nothing else: each step's `created_at`, in the whole transcript
-(`transcript_full.jsonl`) and its chunks.
+(`transcript_full.jsonl`) and its chunks, read as one stream since a step
+can be cut across two of them.
 
 - A conversation is in range when one of its steps carries a time inside
   the range, with the same saving for a file last changed before the range
@@ -177,7 +178,7 @@ from pathlib import Path
 from goodall.capture import antigravity_family, claude_family, codex_family
 from goodall.capture.claude_family import list_claude_sessions
 from goodall.capture.session_repositories import HowFound, RepositoryFinder, read_session_cwd
-from goodall.capture.source_applications import AgentSession, time_under_key, zoned_time
+from goodall.capture.source_applications import AgentSession, read_joined_lines, time_under_key, zoned_time
 from goodall.capture.verbatim_copies import list_files_at, status_or_none
 from goodall.core.runner import Runner
 
@@ -1024,25 +1025,37 @@ def read_conversation(
     """What the inventory keeps of one Antigravity conversation; None when none of its steps is inside the range.
 
     A step may be in the whole transcript and in a chunk too; reading both
-    changes nothing kept, since only times and days are.
+    changes nothing kept, since only times and days are. The chunks are
+    read as one stream, because a step may be cut across two of them.
     """
     application_folder = agent_session.folder
     try:
-        record_files = antigravity_family.record_files_of(application_folder, agent_session.id)
+        chunk_files = antigravity_family.chunk_files_of(application_folder, agent_session.id)
     except OSError as error:
         problems.append(
             f"Could not look inside {application_folder / 'brain' / agent_session.id} ({type(error).__name__})."
         )
         return None
     times = RecordTimes()
-    for record_file in record_files:
+    whole_transcript = application_folder / antigravity_family.whole_transcript_of(agent_session.id)
+    try:
+        if changed_inside_range([whole_transcript], selection):
+            with whole_transcript.open("rb") as lines:
+                add_step_times(lines, selection, times)
+    except FileNotFoundError:
+        # A conversation with its database alone, or its steps in chunks alone.
+        pass
+    except OSError as error:
+        problems.append(f"Could not read {whole_transcript} ({type(error).__name__}).")
+    if chunk_files:
+        chunk_paths = []
+        for chunk_file in chunk_files:
+            chunk_paths.append(application_folder / chunk_file)
         try:
-            read_step_times(application_folder / record_file, selection, times)
-        except FileNotFoundError:
-            # A conversation with its database alone, or its steps in chunks alone.
-            continue
+            if changed_inside_range(chunk_paths, selection):
+                add_step_times(read_joined_lines(chunk_paths), selection, times)
         except OSError as error:
-            problems.append(f"Could not read {application_folder / record_file} ({type(error).__name__}).")
+            problems.append(f"Could not read {chunk_paths[0].parent} ({type(error).__name__}).")
     if times.first_record_at is None or times.last_record_at is None:
         return None
     return FoundConversation(
@@ -1055,22 +1068,35 @@ def read_conversation(
     )
 
 
-def read_step_times(record_file: Path, selection: Selection, times: RecordTimes) -> None:
-    """Add to `times` each step in one Antigravity transcript file whose `created_at` is inside the range.
+def changed_inside_range(record_files: list[Path], selection: Selection) -> bool:
+    """True when any of these files was last changed at or after the range began, so it may hold a step inside it.
 
-    Raises OSError when the file cannot be read. A file last changed before
-    the range began is not opened, as for a Claude transcript
-    (read_record_times). Only `created_at` is read from a step.
+    A file last changed before the range began is not opened, as for a
+    Claude transcript (read_record_times). Chunks are asked about together,
+    since a step inside the range may begin in an earlier chunk. Raises
+    OSError, FileNotFoundError among them, when a file cannot be looked at.
     """
-    if selection.started_at is not None and record_file.stat().st_mtime < selection.started_at.timestamp():
-        return
-    with record_file.open("rb") as lines:
-        for line in lines:
-            if b'"created_at"' not in line:
-                continue
-            moment = antigravity_family.record_time(line)
-            if moment is not None and selection.holds(moment):
-                add_record_time(times, moment, None)
+    if selection.started_at is None:
+        return True
+    for record_file in record_files:
+        if record_file.stat().st_mtime >= selection.started_at.timestamp():
+            return True
+    return False
+
+
+def add_step_times(lines: Iterable[bytes], selection: Selection, times: RecordTimes) -> None:
+    """Add to `times` each Antigravity step among `lines` whose `created_at` is inside the range.
+
+    The lines are a whole transcript's, or its chunks' joined into one
+    stream (read_joined_lines). Only `created_at` is read from a step. May
+    raise OSError while the lines are read.
+    """
+    for line in lines:
+        if b'"created_at"' not in line:
+            continue
+        moment = antigravity_family.record_time(line)
+        if moment is not None and selection.holds(moment):
+            add_record_time(times, moment, None)
 
 
 def gone_sessions_in_range(
