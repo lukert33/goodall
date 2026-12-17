@@ -21,7 +21,7 @@ Three lists:
 - `PLANTED_VALUES` is the same for items held in a dictionary or list
   rather than in a text: a password under its own key, a card number
   stored as a number.
-- `KNOWN_MISSES` is what version 0 is known not to find: names, context,
+- `KNOWN_MISSES` and `KNOWN_VALUE_MISSES` are what version 0 is known not to find: names, context,
   and shapes it has no pattern for. The tests assert these survive, so the
   limits written in docs/export/redaction-rules.md are checked, and a
   later version that finds one has to move it and update the docs.
@@ -308,6 +308,32 @@ PLANTED_VALUES = [
     PlantedValue(SECRETS, {"apiKey": "madeupkeyvalue"}, ["madeupkeyvalue"], ["apiKey"]),
     PlantedValue(SECRETS, {"client_secret": ["first-made-up", "second-made-up"]}, ["first-made-up", "second-made-up"]),
     PlantedValue(SECRETS, {"pin_passcode_password": 73914286}, ["73914286"], ["pin_passcode_password"]),
+    # ---- Secrets one step away from their name (goodall-2kos) ---------------
+    PlantedValue(SECRETS, {"password": {"value": "hunter22x"}}, ["hunter22x"], ["password", "value"]),
+    PlantedValue(
+        SECRETS,
+        {"credentials": {"user": "ada", "secret": {"current": "made-up-current", "previous": [12345678]}}},
+        ["made-up-current", "12345678"],
+        ['"user": "ada"'],
+    ),
+    PlantedValue(SECRETS, {"name": "password", "value": "hunter22x"}, ["hunter22x"], ['"name": "password"']),
+    PlantedValue(
+        SECRETS,
+        {"env": [{"name": "PATH_PREFIX", "value": "/opt/made-up"}, {"name": "DB_PASSWORD", "value": "made-up-pass"}]},
+        ["made-up-pass"],
+        ["/opt/made-up", "DB_PASSWORD"],
+    ),
+    PlantedValue(SECRETS, {"Key": "ApiToken", "Value": "madeuptokenvalue"}, ["madeuptokenvalue"], ["ApiToken"]),
+    # A nearer name like a secret wins over an outer one with "token" in it,
+    # under which digits alone would be kept as a count.
+    PlantedValue(SECRETS, {"token_request": {"password": 73914286}}, ["73914286"], ["password"]),
+    PlantedValue(SECRETS, {"token_request": {"password": "73914286"}}, ["73914286"], ["password"]),
+    PlantedValue(
+        SECRETS,
+        {"tokens": [{"name": "password", "value": "73914286"}]},
+        ["73914286"],
+        ['"name": "password"'],
+    ),
     # ---- Card numbers stored as numbers (goodall-rh1e) ----------------------
     PlantedValue(CARD_NUMBERS, {"card": 4111111111111111, "cvc": 123}, ["4111111111111111"], ['"cvc": 123']),
     PlantedValue(CARD_NUMBERS, {"payment": {"number": 5555555555554444}}, ["5555555555554444"]),
@@ -315,6 +341,12 @@ PLANTED_VALUES = [
         CARD_NUMBERS, {"cards_on_file": [378282246310005, 6011111111111117]}, ["378282246310005", "6011111111111117"]
     ),
     PlantedValue(CARD_NUMBERS, {"amount_in_cents": 4200, "card": 4242424242424242}, ["4242424242424242"], ["4200"]),
+]
+
+# What version 0 is known not to find in a dictionary or list: (what it is,
+# the value, the string that survives in it written out as JSON).
+KNOWN_VALUE_MISSES: list[tuple[str, Any, str]] = [
+    ("a password given to a command as its own argument", {"args": ["--password", "hunter22x"]}, "hunter22x"),
 ]
 
 # What version 0 is known not to find. Each is (what it is, text, the string
