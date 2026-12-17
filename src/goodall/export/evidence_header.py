@@ -99,7 +99,10 @@ Decisions a reader would otherwise reverse-engineer:
   them are among those records (`ExportFacts.records_carried`), since the
   rest are still withheld. Which entries the highlights cover is decided
   here once (highlighted_entry_indexes), for the count part 9 gives and
-  for the records the export carries, so the two always agree.
+  for the records the export carries, so the two always agree. Of those,
+  the export carries the records of the sessions a highlight names by its
+  first or last step only (highlighted_entry_indexes_in_named_sessions),
+  and part 9 says how many it leaves as metadata.
 - Standard library only, so it can be read and tested without Scout.
 """
 
@@ -837,6 +840,36 @@ def highlighted_entry_indexes(
     The metadata export carries the records of these entries in the tier
     that holds them; build_evidence_header counts the same ones.
     """
+    return sorted(covered_by_highlights(found_highlights_of(report, header_entries, folders), header_entries))
+
+
+def highlighted_entry_indexes_in_named_sessions(
+    report: IncidentReport | None, header_entries: list[HeaderEntry], folders: dict[str, list[Path]] | None = None
+) -> set[int]:
+    """The places of the highlighted entries in a session a highlight names by its first or last step.
+
+    A range covers every application's steps in its stretch of time
+    (covered_by_highlights), so it can cover the steps of a session working
+    in parallel, in another project. Counting them is harmless; carrying
+    their words is not, so the metadata export carries the records of
+    these entries only (the coordinator's default on goodall-5rj.6). A
+    highlight of one step names that step, whatever its session.
+    """
+    named: set[int] = set()
+    for found in found_highlights_of(report, header_entries, folders):
+        if found.first is None or found.last is None:
+            continue
+        sessions = {found.first.session, found.last.session} - {None}
+        for index in covered_by_highlights([found], header_entries):
+            if found.is_one_step() or header_entries[index].session in sessions:
+                named.add(index)
+    return named
+
+
+def found_highlights_of(
+    report: IncidentReport | None, header_entries: list[HeaderEntry], folders: dict[str, list[Path]] | None
+) -> list[FoundHighlight]:
+    """Each of the report's highlights, with the exported entries at its first and last step."""
     if report is None:
         return []
     found_highlights = []
@@ -846,7 +879,7 @@ def highlighted_entry_indexes(
         if highlight.last is not None:
             last = exported_entry_at(highlight.last, header_entries, folders)
         found_highlights.append(FoundHighlight(highlight, first, last))
-    return sorted(covered_by_highlights(found_highlights, header_entries))
+    return found_highlights
 
 
 def covered_by_highlights(found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry]) -> set[int]:

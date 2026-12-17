@@ -310,7 +310,11 @@ its own: see "An export of history" below.
 
     The part also says how many steps carry their record: "12 highlighted
     steps carry their records in timeline.json, under `record`, after
-    redaction policy version 0." When no highlighted step's record could
+    redaction policy version 0." When a range covers steps of a session it
+    does not name by its first or last step, which stay metadata only
+    (`metadata-export.md`, "The records of the highlighted steps"), it says
+    how many: "3 highlighted steps from other sessions in the same stretch
+    of time are metadata only: their `record` is null." When no highlighted step's record could
     be read, the export holds none, and the level is the one rule 11 gives.
     "Said afterwards" then says, of the agent's messages after the moment,
     how many are in the export as a highlighted step's record, and that

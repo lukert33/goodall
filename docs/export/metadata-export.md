@@ -95,10 +95,16 @@ carries the words of the steps the person highlighted, redacted, and keeps
 the rest of the range as metadata. The code that finds a step's record is
 `src/goodall/attribution/step_records.py`, which only reads.
 
-1. **Which steps.** Exactly those `highlighted_entries` counts ("The
-   context window"): a highlight of one step covers that step; a range
-   covers every entry, from every application, from its first step's time
-   to its last's. Each is carried once.
+1. **Which steps.** Those `highlighted_entries` counts ("The context
+   window"), in the sessions the highlights name: a highlight of one step
+   carries that step's record; a range covers every entry, from every
+   application, from its first step's time to its last's, and carries the
+   records of those in the agent session of its first step or of its last
+   (with that session's subagents). A range's stretch of time can hold the
+   steps of another session working in parallel, perhaps in another
+   project: those are counted, and stay metadata only, with `record` set
+   to `null`, and the evidence header says how many (the coordinator's
+   default on `goodall-5rj.6`, 2026-12-17). Each record is carried once.
 2. **What a step's record is.** The part of its raw record that the entry
    stands for. For a Claude Code line, the content block the entry is (a
    reply's words, the agent's reasoning, a tool call with its input, a

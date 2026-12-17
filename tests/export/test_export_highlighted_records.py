@@ -230,6 +230,42 @@ def test_without_the_flag_a_highlighted_step_carries_no_record(history: Syntheti
     assert "config.yml" not in everything_readable_in(output)
 
 
+def test_a_range_carries_the_records_of_the_sessions_it_names_and_not_of_a_parallel_session(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    # The main checkout's first prompt to its reply. Another session, in another worktree, worked in the same minutes.
+    session = history.sessions["main_checkout"]
+    path = f"{encoded_project_folder_name(session.cwd)}/{session.id}.jsonl"
+    incident = write_highlight_file(tmp_path, "claude_projects", path, 1, 4)
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--incident", str(incident), "--highlighted-records"]
+        + ["--output", str(output), "--json"],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    highlighted = entries_with_records(document)
+    with_a_record = [entry for entry in highlighted if entry["record"] is not None]
+    sessions_carried = {entry["session"] for entry in with_a_record}
+    assert len(sessions_carried) == 1
+    other_sessions = [entry for entry in highlighted if entry["session"] not in sessions_carried]
+    assert other_sessions
+    assert all(entry["record"] is None for entry in other_sessions)
+    written = everything_readable_in(output) + run.standard_output
+    assert "Please add a greeting function to the example module." in written
+    # The parallel session's prompt and reply stay on the Mac.
+    assert "Please list the example files." not in written
+    assert "There is one example file." not in written
+    readme = " ".join((output / "README.md").read_text(encoding="utf-8").split())
+    assert (
+        f"{len(other_sessions)} highlighted steps from other sessions in the same stretch of time are metadata only: "
+        "their `record` is null." in readme
+    )
+
+
 @pytest.mark.parametrize("with_incident", [False, True])
 def test_asking_for_highlighted_records_with_no_highlight_exports_nothing_and_says_what_to_do(
     history: SyntheticHistory, tmp_path: Path, with_incident: bool

@@ -85,6 +85,9 @@ Decisions a reader would otherwise reverse-engineer:
   a highlight covers, from every application, gets its `record`, the part
   of its raw record that step is (goodall.attribution.step_records),
   passed through the redaction policy with the record repo's term list.
+  An entry a range covers in a session the highlight does not name by its
+  first or last step (a session working in parallel) gets `record` null:
+  the person pointed at the stretch of time, not at that session's words.
   Every other entry is as the tiers below write it. It holds the tier
   below it, the annotations recorded at the time, as each tier holds the
   one below (ADR 0047's order). It means nothing without a highlight, so
@@ -193,6 +196,7 @@ from goodall.export.evidence_header import (
     counted,
     entered_for_the_export,
     highlighted_entry_indexes,
+    highlighted_entry_indexes_in_named_sessions,
     read_incident_file,
     zone_named,
 )
@@ -489,9 +493,12 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
     )
     header_entries = header_entries_of(reading, released)
     records_carried: frozenset[int] = frozenset()
+    in_other_sessions: frozenset[int] = frozenset()
     if request.highlighted_records:
         result.asked_for_highlighted_records = True
-        records_carried = carry_highlighted_records(report, header_entries, reading.folders, released, redactor, result)
+        records_carried, in_other_sessions = carry_highlighted_records(
+            report, header_entries, reading.folders, released, redactor, result
+        )
     released.evidence = evidence_header_of(
         report,
         header_entries,
@@ -501,6 +508,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         request.is_preview,
         recorded_counts,
         records_carried,
+        len(in_other_sessions),
     )
     if gathered.recorded:
         work_block_of: dict[int, str | None] = {}
@@ -547,17 +555,31 @@ def carry_highlighted_records(
     released: ReleasedTimeline,
     redactor: Redactor,
     result: MetadataExportResult,
-) -> frozenset[int]:
-    """Give each released entry a highlight covers its `record`, redacted; return the places of those that hold one.
+) -> tuple[frozenset[int], frozenset[int]]:
+    """Give each released entry a highlight covers its `record`, redacted.
+
+    Returns the places of the entries that hold one, and of the highlighted
+    entries left without one because they are in a session no highlight
+    names by its first or last step (highlighted_entry_indexes_in_named_sessions):
+    a session working in parallel, whose words the person did not point at.
 
     `header_entries` and `released.entries` are in the same order. An
-    entry a highlight covers whose record cannot be read, or whose source
-    keeps none (goodall.attribution.step_records), has `record` set to
-    None, so a reader still sees that it was highlighted. Records that
-    could not be read, and lines that are no longer the ones the timeline
-    read, are counted in a warning each, never named.
+    entry a highlight covers whose record cannot be read, whose source
+    keeps none (goodall.attribution.step_records), or that is in such
+    another session, has `record` set to None, so a reader still sees that
+    it was highlighted. Records that could not be read, and lines that are
+    no longer the ones the timeline read, are counted in a warning each,
+    never named.
     """
-    indexes = highlighted_entry_indexes(report, header_entries, folders)
+    named = highlighted_entry_indexes_in_named_sessions(report, header_entries, folders)
+    indexes = []
+    in_other_sessions = set()
+    for index in highlighted_entry_indexes(report, header_entries, folders):
+        if index in named:
+            indexes.append(index)
+            continue
+        released.entries[index]["record"] = None
+        in_other_sessions.add(index)
     entries = []
     for index in indexes:
         entries.append(header_entries[index].entry)
@@ -575,7 +597,7 @@ def carry_highlighted_records(
         result.warnings.append(highlighted_records_left_out_warning(len(problems)))
     if changed:
         result.warnings.append(highlighted_lines_changed_warning(len(changed)))
-    return frozenset(carried)
+    return frozenset(carried), frozenset(in_other_sessions)
 
 
 def redacted_record(value: object, redactor: Redactor, key: str | None = None) -> object:
@@ -1154,13 +1176,17 @@ def evidence_header_of(
     of_history: bool,
     recorded_counts: tuple[int, int] = (0, 0),
     records_carried: frozenset[int] = frozenset(),
+    in_other_sessions: int = 0,
 ) -> EvidenceHeader:
     """The evidence header for this export, from its entries (header_entries_of) and the export itself.
 
     `recorded_counts` is how many notes and how many mistakes recorded at
     the time the export carries after the header: (0, 0) in the lowest
     tier. `records_carried` are the places of the entries whose record it
-    carries, redacted: the highlighted steps', in the tier above. Part 9
+    carries, redacted: the highlighted steps', in the tier above.
+    `in_other_sessions` is how many highlighted steps it leaves as metadata
+    because they are in a session no highlight names (carry_highlighted_records),
+    which part 9 says. Part 9
     names the tier by what the export holds, never by what was asked for,
     so it is exactly true of the files beside it.
 
@@ -1202,6 +1228,13 @@ def evidence_header_of(
             f"{counted(len(records_carried), 'highlighted steps')} {carries} in timeline.json, under `record`, "
             f"after redaction policy version {REDACTION_POLICY_VERSION}."
         )
+        if in_other_sessions > 0:
+            is_or_are, its = ("is", "its") if in_other_sessions == 1 else ("are", "their")
+            from_where = "another session" if in_other_sessions == 1 else "other sessions"
+            left_out.append(
+                f"{counted(in_other_sessions, 'highlighted steps')} from {from_where} in the same stretch of time "
+                f"{is_or_are} metadata only: {its} `record` is null."
+            )
         left_out.append(f"Withheld: {withheld} outside the highlighted steps.")
     elif notes + mistakes > 0:
         sharing_level = SHARING_LEVEL_WITH_RECORDED_ALONE
