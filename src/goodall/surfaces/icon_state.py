@@ -125,6 +125,7 @@ from goodall.capture.time_limit_check import WARNING_BEFORE
 from goodall.capture.work_block_commands import Clock, describe_duration, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
+from goodall.core.local_settings import read_check_for_updates
 from goodall.core.terminal import Failure, Terminal
 from goodall.setup import update_check, update_command
 
@@ -321,6 +322,11 @@ def unusable_document(failures: list[Failure]) -> dict[str, object]:
 
 def update_offer() -> dict[str, object] | None:
     """The `update` key: what the menu offers when a newer goodall exists, else None. Reads one small file."""
+    setting = read_check_for_updates()
+    if not setting.turned_on:
+        # Off by choice, or goodall cannot tell: the kept answer may be stale, and a person who turned the check
+        # off should not be offered an update from it.
+        return None
     answer = update_check.read_last_answer()
     if answer is None:
         return None
