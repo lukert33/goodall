@@ -42,7 +42,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
   is never repeated for the same merge. A merge into main or into another branch never triggers it.
 - Until the seat answers, the owner view lists such a pull request under the seat (goodall-icaz). The send-back
   ends the round, so that is read from the send-back's own record (`sent_back_for_merged_in_work`), not from GitHub.
-- An issue at its attempts limit is parked, as `factory_feedback` does.
+- An issue at its attempts limit is parked, as `factory_feedback` does, except when the only problem is a
+  conflict with the base (goodall-jjxv). Other work merging into the base causes that, not a failed attempt,
+  and AGENTS.md says a seat fixes a conflict at once, so it never waits on the owner. Such a send-back marks
+  the issue (`factory_runner.CONFLICT_SEND_BACK_KEY`) so that the `take` that follows is not counted either.
+  It cannot loop: each send-back needs a new head, and only the seat pushes one.
 - Standard library only (it runs under whichever `python3` is found).
 """
 
@@ -255,6 +259,11 @@ def send_back_comment(pull_request_url: str, base: str, problem: str) -> str:
     )
 
 
+def only_conflicts(pull_request: dict[str, object], problem: str) -> bool:
+    """Whether a conflict with the base is the whole of what stops this pull request merging (goodall-jjxv)."""
+    return problem == f"it conflicts with {pull_request.get('baseRefName')}"
+
+
 def send_back(
     issue: dict[str, object], pull_request: dict[str, object], problem: str, report: factory_runner.PassReport
 ) -> None:
@@ -262,6 +271,9 @@ def send_back(
     seat_key = str(issue.get("assignee"))
     pull_request_url = str(issue.get("external_ref"))
     head = str(pull_request.get("headRefOid"))
+    conflict_mark = ["--unset-metadata", factory_runner.CONFLICT_SEND_BACK_KEY]
+    if only_conflicts(pull_request, problem):
+        conflict_mark = ["--set-metadata", f"{factory_runner.CONFLICT_SEND_BACK_KEY}=1"]
     # The comment first: if the pass dies between the two, the problem is not lost, only said twice.
     factory_runner.add_comment(
         issue_id, send_back_comment(pull_request_url, str(pull_request.get("baseRefName")), problem)
@@ -280,6 +292,7 @@ def send_back(
             f"{SENT_FOR_KEY}={head}",
             "--set-metadata",
             f"{factory_feedback.BRANCH_KEY}={pull_request.get('headRefName')}",
+            *conflict_mark,
         ]
     )
     ended_round = factory_review.round_before_a_send_back(pull_request_url)
@@ -326,7 +339,8 @@ def send_back_unmergeable() -> factory_runner.PassReport:
                 problem = f"{HOLDS_UNCOVERED_WORK}, merged into its branch by " + ", ".join(holds)
         if not problem or not head or factory_runner.metadata_of(issue).get(SENT_FOR_KEY) == head:
             continue
-        if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
+        attempts_used = factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED
+        if attempts_used and not only_conflicts(pull_request, problem):
             seen_at = factory_runner.metadata_of(issue).get(factory_feedback.SEEN_AT_KEY, seat.now_in_utc())
             factory_feedback.park_instead(issue, seen_at, report, f"its pull request cannot merge: {problem}")
             seat.bd_or_problem(["update", issue_id, "--set-metadata", f"{SENT_FOR_KEY}={head}"])

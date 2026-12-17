@@ -1,4 +1,4 @@
-"""Tests for the usage stop: the factory starts no new seat session once weekly usage passes 90% (goodall-y44a).
+"""Tests for the usage stop: the factory starts no new seat session once weekly usage passes the stop (goodall-y44a).
 
 Seats run on the owner's subscription, so the real limit is the seven-day usage window. Each session's
 stream-json output carries `rate_limit_event` lines with the window's utilization; the factory reads the
@@ -27,6 +27,8 @@ import factory_usage  # noqa: E402
 @pytest.fixture
 def workspace(tmp_path: Path) -> FactoryWorkspace:
     workspace = FactoryWorkspace(tmp_path)
+    # The stop these tests are written for, whatever the owner has it set to today.
+    workspace.setting_changes["USAGE_STOP_AT"] = 0.9
     workspace.install_tmux()
     workspace.make_repository()
     workspace.add_issue("goodall-aaa", assignee="capture", labels=["ready-for-agent"])

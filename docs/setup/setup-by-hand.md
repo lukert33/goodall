@@ -425,12 +425,12 @@ goodall onboard sets up", lists. Check it; change nothing.
       can open it.
 - [ ] Spotlight leaves the log directory alone. Its name ends in `.noindex`
       (ADR 0019), and `goodall doctor` asks Spotlight, with `mdfind`,
-      whether it can find anything inside it. **Not yet confirmed** that the
-      `.noindex` name works on the current macOS (goodall-ayy.8). To check by
-      hand, put a file with an unusual name inside it, wait a minute, and
+      whether it can find anything inside it. The `.noindex` name works on
+      macOS 26.6.2 (goodall-5300). To check by hand, put a file with an unusual name inside it, wait a minute, and
       search for that name in Spotlight; it should not be found. If it is,
       add the folder to Spotlight's Search Privacy list (System Settings,
       then Spotlight).
+      The test and its results: [spotlight-exclusion-findings.md](spotlight-exclusion-findings.md).
 
 ## Part 5: Check the hooks and the prompt gate
 

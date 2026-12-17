@@ -50,7 +50,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "19"
+TIMELINE_RULES_VERSION = "20"
 
 # Where a raw record is kept: the log directory (copies of each agent
 # app's files, and of ActivityWatch's data), the record repo (what
@@ -140,6 +140,11 @@ KIND_GOODALL_STARTED_SESSION = "goodall_started_session"
 # the record repo (docs/capture/agent-briefings.md).
 KIND_AGENT_BRIEFING = "agent_briefing"
 
+# A Codex thread that begins at a fork of another thread, when that thread
+# is not among those the timeline read, so the part before the fork is not
+# in it (goodall.attribution.timeline_codex, rule 13).
+KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE = "forked_from_thread_not_in_timeline"
+
 # Every kind of entry. The human action kinds, from transcripts and from
 # ActivityWatch, are the ones goodall already has (docs/attribution/human-action-categories.md).
 KINDS = (
@@ -148,6 +153,7 @@ KINDS = (
     KIND_NOTE,
     KIND_GOODALL_STARTED_SESSION,
     KIND_AGENT_BRIEFING,
+    KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE,
 )
 
 # What goodall started a session for, by the purpose its record names

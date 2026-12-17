@@ -112,7 +112,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "9"
+SCHEMA_VERSION = "10"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"

@@ -212,6 +212,17 @@ content. Two conversations held 175 steps.
   but while goodall cannot run, or the hooks-off file exists, every prompt
   goes through unrecorded. The same holds for Claude Code (ADR 0046). A refused prompt also stays
   in the conversation, and Gemini reads it with the next one let through.
+- **Conversations begun outside a work block.** A refused prompt still
+  makes a conversation: its transcript holds the prompt and the refusal,
+  and when it is a new conversation's first prompt, Antigravity sends it
+  to Google for a title (spike of 2026-12-01). Goodall copies a
+  conversation only when one of its steps falls in a work block, so such
+  a conversation stays in `~/.gemini` and is not copied. On 2026-12-07,
+  in the first dedicated eval account, a new conversation database
+  appeared three minutes before a work block began and was not copied. A
+  prompt refused by the gate is the likely cause, but this was not
+  confirmed: the app may have made the file with no prompt, or a prompt
+  may have gone through while the gate failed open.
 - **Anything written after the copy**, and **conversations kept only in
   the person's Google account**, as for the Claude family.
 

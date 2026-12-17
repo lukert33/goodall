@@ -41,6 +41,8 @@ from goodall.core.terminal import Terminal
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 DELETED_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
 KEPT_SESSION = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
+# A session made by forking another with `claude --resume <id> --fork-session`.
+FORKED_SESSION = "6e7f8091-a2b3-4c4d-9e5f-60718293a4b5"
 
 MORNING_START = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
 MORNING_END = MORNING_START + timedelta(hours=1)
@@ -1819,6 +1821,55 @@ def test_deleting_a_work_block_deletes_the_copy_of_a_session_goodall_started_tha
     assert (eval_account.log_directory / "goodall-started-sessions" / f"{about_the_morning}.json").is_file()
     assert f"{PROJECT_FOLDER_NAME}/{DELETED_SESSION}.jsonl" in files_under(eval_account.copied_transcripts)
     assert document["other_work_block_ids_that_lost_transcripts"] == []
+
+
+def test_deleting_a_work_block_deletes_the_copy_of_a_fork_the_person_made_of_a_session_goodall_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `claude --resume <id> --fork-session` copies goodall's opening into a
+    # session of a new id, which no record names. Copying keeps it apart,
+    # as goodall's own session is kept (goodall-qroj), so deleting the work
+    # block it was used in must find it there.
+    eval_account = make_eval_account(tmp_path)
+    summary_moment = MORNING_START
+    about_none = start_ended_summary_session(eval_account, monkeypatch, None, summary_moment)
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    fork_contents = record_line(FORKED_SESSION, summary_moment + timedelta(seconds=5), "sdk-cli")
+    copied_reply = {
+        "type": "assistant",
+        "sessionId": FORKED_SESSION,
+        "requestSessionId": about_none,
+        "timestamp": (summary_moment + timedelta(seconds=6)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "message": {"content": [{"type": "text", "text": "synthetic"}]},
+    }
+    fork_contents += json.dumps(copied_reply).encode("utf-8") + b"\n"
+    fork_contents += record_line(FORKED_SESSION, AFTERNOON_START + timedelta(minutes=5))
+    write_session_file(
+        eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{FORKED_SESSION}.jsonl",
+        fork_contents,
+        AFTERNOON_START + timedelta(minutes=5),
+    )
+    run_hook(eval_account, monkeypatch, FORKED_SESSION, AFTERNOON_START + timedelta(minutes=6))
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+    assert stop.exit_code == 0, stop.everything_printed
+    [afternoon_id] = work_block_ids(eval_account)
+    assert f"transcripts/{PROJECT_FOLDER_NAME}/{FORKED_SESSION}.jsonl" in files_under(
+        goodall_started_copies(eval_account)
+    )
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", afternoon_id, "--delete-captured-data", "--json"], AFTERNOON_END
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    left = files_under(goodall_started_copies(eval_account))
+    for relative_path in left:
+        assert FORKED_SESSION not in relative_path
+    # Goodall's own session was not used in the afternoon, and keeps its copy.
+    assert any(about_none in relative_path for relative_path in left)
+    document = json.loads(delete.standard_output)
+    assert document["agent_sessions"] == [{"app_family": "Claude", "id": FORKED_SESSION}]
+    assert document["goodall_started_sessions"] == []
 
 
 def test_the_preview_counts_a_session_goodall_started_that_the_person_resumed_in_the_work_block(

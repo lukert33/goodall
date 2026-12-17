@@ -160,6 +160,15 @@ def test_check_ignores_the_persons_git_settings_so_no_rewrite_can_send_it_over_s
     assert command.working_directory == Path("/")
 
 
+def test_check_points_home_at_an_empty_folder_so_git_cannot_send_a_netrc_login(setup: Setup) -> None:
+    # goodall-ebe3: with credential helpers emptied, git's HTTP layer still reads $HOME/.netrc and sends a
+    # matching login when the server answers 401.
+    check(setup)
+
+    command = setup.ls_remote_calls[0]
+    assert command.extra_environment["HOME"] == "/var/empty"
+
+
 def test_check_warns_and_still_exits_zero_when_the_answer_file_cannot_be_written(
     setup: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:

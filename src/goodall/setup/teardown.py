@@ -1069,9 +1069,11 @@ def record_repo_gone_warning(record_repo: Path) -> Failure:
 
 
 def stopped_failure(removal: Removal, problem: str) -> Failure:
+    """Teardown stopped at one removal. Its name is shown as the plan's table writes it, never lowercased,
+    because names such as ActivityWatch and Claude Code keep their capitals (goodall-7j9e)."""
     return Failure(
         kind="teardown_stopped",
-        what_happened=f"Teardown stopped at {removal.what.lower()}: {problem}.",
+        what_happened=f"Teardown stopped at {removal.what}: {problem}.",
         why=(
             "Goodall stops at the first step that does not work, so nothing is removed out of order. What was "
             "removed before it is listed above."
