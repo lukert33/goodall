@@ -1384,6 +1384,25 @@ def test_a_session_that_ended_on_an_api_error_does_not_count_an_attempt_and_is_s
     assert workspace.labels("goodall-aaa") == ["ready-for-agent"]
 
 
+def test_a_retry_after_an_api_error_reuses_the_folder_numbered_past_a_leftover_branch(
+    workspace: FactoryWorkspace,
+) -> None:
+    # goodall-r0ts: the folder's number is kept apart from the count of attempts, which the API error
+    # brought back down, so the retry finds the folder the first try was given.
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.git("branch", "factory/goodall-aaa")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    workspace.factory("tick")
+    taken_again = take(workspace, "capture", "goodall-aaa")
+
+    assert taken_again.returncode == 0, taken_again.stderr
+    assert "factory-goodall-aaa-2" in taken_again.stdout
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.metadata("goodall-aaa")["factory_worktree_number"] == "2"
+
+
 def test_a_session_with_output_and_no_result_line_is_retried_like_an_api_error(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     start_and_take(workspace, "capture", "goodall-aaa")
@@ -1507,15 +1526,30 @@ def test_take_marks_the_issue_in_progress_before_it_makes_the_worktree(
     assert state["issues"]["goodall-seat-capture"]["metadata"]["factory_taken"] == "goodall-aaa"
 
 
-def test_a_take_whose_worktree_cannot_be_made_leaves_the_issue_unclaimed(workspace: FactoryWorkspace) -> None:
+def test_a_take_numbers_its_attempt_past_a_branch_an_earlier_attempt_left(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     workspace.git("branch", "factory/goodall-aaa")
 
     workspace.factory("tick")
     result = take(workspace, "capture", "goodall-aaa")
 
+    assert result.returncode == 0, result.stderr
+    assert "factory/goodall-aaa-2" in result.stdout
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.metadata("goodall-aaa")["factory_worktree_number"] == "2"
+
+
+def test_a_take_whose_worktree_cannot_be_made_leaves_the_issue_unclaimed(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    # An origin that cannot be reached stops the fetch that comes before the worktree is made.
+    workspace.git("remote", "set-url", "origin", str(workspace.base_directory / "gone.git"))
+
+    result = take(workspace, "capture", "goodall-aaa")
+
     assert result.returncode == 1
     assert "was not taken" in result.stderr
+    assert "git fetch origin main" in result.stderr
     issue = workspace.issue("goodall-aaa")
     assert issue["status"] == "open"
     assert not workspace.metadata("goodall-seat-capture").get("factory_taken")

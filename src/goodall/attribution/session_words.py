@@ -70,6 +70,7 @@ from goodall.attribution.timeline_entries import (
     IN_CLAUDE_PROJECTS,
     IN_CODEX_HOME,
     IN_GEMINI_FOLDER,
+    KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE,
     KIND_MESSAGE_TEXT,
     KIND_THINKING,
     KIND_TOOL_CALL,
@@ -93,7 +94,7 @@ from goodall.capture import codex_family
 from goodall.capture.verbatim_copies import describe_error
 
 # The version of the rules in docs/attribution/session-words-rules.md.
-SESSION_WORDS_RULES_VERSION = 2
+SESSION_WORDS_RULES_VERSION = 3
 
 # Rule 2: the tags whose spans the harness writes into a prompt's message,
 # taken out wherever they are in it. The Claude family's are the human
@@ -168,11 +169,15 @@ class SessionWords:
     `app_family` is the timeline's source for the family (`claude`,
     `codex`, `antigravity`) and `session_id` the agent app's own id for the
     session, the pair goodall.export.sessions_given keys a record by.
+    `begins_at_fork` is true for a Codex thread made with `codex fork`
+    whose turns begin at the fork: the part before it is in the thread it
+    was forked from, which these words do not hold (rule 4a).
     """
 
     app_family: str
     session_id: str
     turns: list[Turn] = field(default_factory=list)
+    begins_at_fork: bool = False
     left_out: dict[str, int] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
     rules_version: int = SESSION_WORDS_RULES_VERSION
@@ -294,6 +299,10 @@ def words_of_codex_thread(codex_folder: Path, thread_id: str) -> SessionWords:
         words.problems.append(f"No rollout file for this Codex thread was found in {codex_folder}.")
     files = files_pointed_at(gathered.entries, codex_folder)
     add_transcript_turns(words, gathered.entries, files)
+    # Rule 4a: only this thread is read, so a fork's earlier part never is.
+    for entry in gathered.entries:
+        if entry.kind == KIND_FORKED_FROM_THREAD_NOT_IN_TIMELINE:
+            words.begins_at_fork = True
     return words
 
 

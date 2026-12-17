@@ -301,6 +301,21 @@ no tool before the next prompt, since goodall runs it with tools off.
 Only the beginning is read, so a session goodall started that you resumed
 afterwards still counts as goodall's.
 
+A fork of goodall's session counts as goodall's too. `claude --resume <id>
+--fork-session` writes a new transcript, under a new id that no record
+names, and copies the session's records into it, so it begins with what
+goodall gave the model. In a hand test on 2026-12-16 (Claude Code 2.1.326), the
+copied records carried the new id, and the one trace of the session they
+came from was the copied reply, whose `requestSessionId` named it. A
+plain `claude --resume`, without `--fork-session`, wrote to the same file
+under the same id. So when a session with records inside a work block
+names, in its beginning, a session a record says goodall started, and
+begins as goodall's does, goodall copies it apart with goodall's
+sessions, never into `transcripts/`, and deleting that work block
+deletes that copy too. What you did in the fork after its beginning goes
+with it, as it does in a session of goodall's you resumed. If a later
+Claude Code stops writing `requestSessionId`, a fork is copied as yours.
+
 A session that a record names but that does not begin this way is copied
 as yours: into `transcripts/` with the work block it was used in, and
 nowhere if it was used in none. Goodall also leaves a note,
@@ -322,9 +337,10 @@ the timeline holds only one entry saying goodall started the session
 session's copies, like those of any session you worked in during it
 (`docs/capture/source-applications.md`). Goodall knows such a session
 only by its id and by the heartbeats your work leaves. A resume that
-Claude Code gives a new
-session id (`--fork-session`) is a session goodall has no record of
-starting, so it is copied like any other of yours.
+Claude Code gives a new session id (`--fork-session`) is known by the
+session it names in its beginning (above): it is copied into
+`goodall-started-session-copies/` too, is not in the Scout export, and
+has no entry of its own in the timeline.
 
 Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.
@@ -423,6 +439,84 @@ details are never exported: `tests/export/test_export_scout.py` and
 `tests/export/test_export_metadata.py` fail if any of them reaches the
 Scout or metadata export (`docs/export/scout-export.md`,
 `docs/export/metadata-export.md`).
+
+## How a Claude session ends
+
+Observed on 2026-12-16 with Claude Code 2.1.326, in an interactive session
+(not `-p`) driven under tmux, with a hook on each event that logged what
+Claude Code sent (goodall-fs9.9, "Human test: how a Claude session ends,
+and blocked prompts"). The `reason` field of what `SessionEnd`
+receives:
+
+| How the session ended | `SessionEnd` fired? | `reason` |
+| --- | --- | --- |
+| `/exit` | Yes | `prompt_input_exit` |
+| Ctrl-C, pressed twice | Yes | `prompt_input_exit` |
+| Ctrl-D, pressed twice (a second press more than a few seconds later starts over) | Yes | `prompt_input_exit` |
+| The terminal closed (`tmux kill-session` or `tmux kill-pane`, which send SIGHUP) | Yes | `other` |
+| `/clear` | Yes | `clear` |
+
+In every case the `SessionEnd` hook ran to the end and wrote its log line,
+including when the terminal closed. `/clear` does not end the process: the
+`SessionEnd` with reason `clear` is followed at once by a `SessionStart`
+with `source` `clear` and a new session id, and the new session gets a
+transcript file of its own. Sessions started normally have `source`
+`startup`. So a work block may see two Claude session ids from one terminal,
+and the first one's `SessionEnd` does not mean the person stopped working.
+
+### What a refused prompt looks like
+
+When `UserPromptSubmit` exits 2, the terminal shows Claude Code's notice, the
+hook's command, what the hook wrote on standard error, and the prompt:
+
+```
+⏺ UserPromptSubmit operation blocked by hook:
+  [<the hook's command>]: <what the hook wrote on standard error>
+  Original prompt: <the prompt>
+```
+
+The typed text stays in the input box, ready to send again, and Claude is
+never called. The transcript
+(`~/.claude/projects/<project folder>/<session id>.jsonl`) keeps the refused
+prompt only inside that notice: one entry with `"type": "system"`,
+`"subtype": "informational"` and `"level": "warning"`, whose `content` is
+the same text as on screen, prompt included. There is no `"type": "user"`
+entry for it, and the transcript's `last-prompt` entry still names the
+prompt before it.
+
+## When the Mac sleeps or restarts
+
+Closing the lid or letting the Mac sleep does not end a Claude session.
+The session's process waits through the sleep and goes on in the same
+transcript file, with the same session id, when the Mac wakes. No
+`SessionEnd` or `SessionStart` hook runs. A turn that was running carries on
+after the wake. A tool call that was running when the Mac slept gets its
+result written after the wake. A model request the sleep cut short leaves an
+assistant entry whose text begins `API Error: Your computer went to sleep
+mid-response`, and the turn then goes on.
+
+The transcript is left intact: no line is lost or cut short. Nothing is
+written while the Mac sleeps, with one exception. A scheduled task in the
+Claude desktop app can start during a dark wake while the lid is still
+closed, and its entries carry those times.
+
+When a work block is open across a long sleep, goodall closes it as
+`inferred`, ending at the last heartbeat before the sleep. A turn that
+carries on after the wake falls outside that work block.
+
+An orderly restart does end the session's process. After the restart, the
+Claude desktop app resumed the session in the same transcript file, and
+`SessionStart` ran with the source `resume`. Those hook entries carry times
+earlier than the line written just before them, so the times in a
+transcript are not always in file order. Whether `SessionEnd` ran at the
+restart is not known, because no work block was open to record it.
+
+Seen on the development Mac between 2026-12-11 and 2026-12-16 with Claude
+Code 2.1.326, by setting pmset's log of sleeps and wakes against the
+transcripts and heartbeats of that time (goodall-fs9.8). These were three
+lid closes, three low-battery sleeps of up to six hours, and one restart. A
+forced power-off was not tested. A session killed with `SIGKILL` runs no
+hooks (goodall-fs9.1).
 
 ## Exit codes Claude Code sees
 

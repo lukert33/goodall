@@ -1551,6 +1551,96 @@ def test_goodall_timeline_counts_history_replayed_into_a_codex_subagent_once_as_
     assert "Fixture" not in timeline.everything_printed
 
 
+# A thread made with `codex fork`, and the thread it was forked from, as
+# made-up rollout files (tests/fixtures/codex_rollouts): the fork's file
+# holds only what happened after the fork (goodall-x459).
+FORKED_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f71"
+THREAD_FORKED_FROM = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+
+
+def write_codex_rollout_during_the_work_block(home: Path, thread: str, fixture_name: str) -> None:
+    """Write a made-up rollout file into `~/.codex` as Codex would, last changed inside the work block."""
+    rollout = home / ".codex" / "sessions" / "2026" / "11" / "16" / f"rollout-2026-11-16T09-35-00-{thread}.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_bytes((Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / fixture_name).read_bytes())
+    last_written = (BLOCK_START + timedelta(minutes=11)).timestamp()
+    os.utime(rollout, (last_written, last_written))
+
+
+def test_goodall_timeline_says_a_codex_thread_begins_at_a_fork_of_a_thread_whose_earlier_part_is_not_in_it(
+    eval_account: EvalAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # Only the fork has a record inside the work block, so only the fork is copied.
+    write_codex_rollout_during_the_work_block(home, FORKED_THREAD, "forked_thread.jsonl")
+    stop = run_goodall(["stop"], BLOCK_END)
+    assert stop.exit_code == 0
+
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=1))
+    as_text = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    rule_versions = document["rule_versions"]
+    entries = document["entries"]
+    assert isinstance(rule_versions, dict) and isinstance(entries, list)
+    assert rule_versions["timeline_rules_version"] == "21"
+    forks = []
+    for entry in entries:
+        if entry["kind"] == "forked_from_thread_not_in_timeline":
+            forks.append((entry["actor"], entry["source"], entry["raw_record"]["position"], entry["label_rule"]))
+    # The fork's own session_meta, line 1 of its file, is where it says so.
+    assert forks == [("harness", "codex", 1, None)]
+    assert warning_kinds(document) == ["forked_thread_start_not_in_timeline"]
+    warnings = document["warnings"]
+    assert isinstance(warnings, list)
+    assert warnings[0]["what_happened"] == (
+        "A Codex thread in this work block was forked from another thread, "
+        "and the part before the fork is not in the timeline."
+    )
+    assert warnings[0]["why"] == (
+        "Codex writes only what happens after a fork to the forked thread's file. "
+        "Goodall copies a Codex thread only when it has a record inside a work block."
+    )
+    assert "goodall annotate" in warnings[0]["what_to_do_next"]
+    assert rows_shown(as_text) == [
+        "harness forked_from_thread_not_in_timeline codex_tui",
+        "human typed_prompt codex_tui",
+        "ai thinking codex_tui",
+        "ai message_text codex_tui",
+    ]
+    # The terminal wraps a warning's lines, so runs of spaces and line breaks are made one space.
+    assert "the part before the fork is not in the timeline" in " ".join(as_text.standard_error.split())
+    # goodall stop says so too, as it says every other gap.
+    assert "the part before the fork is not in the timeline" in " ".join(stop.standard_error.split())
+    assert "Fixture" not in as_text.everything_printed
+    assert THREAD_FORKED_FROM not in as_text.everything_printed
+
+
+def test_goodall_timeline_says_nothing_of_a_fork_whose_parent_thread_was_copied_too(
+    eval_account: EvalAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_codex_rollout_during_the_work_block(home, THREAD_FORKED_FROM, "tui_thread.jsonl")
+    write_codex_rollout_during_the_work_block(home, FORKED_THREAD, "forked_thread.jsonl")
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    document = timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1))
+
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    kinds = []
+    for entry in entries:
+        kinds.append(entry["kind"])
+    assert "forked_from_thread_not_in_timeline" not in kinds
+    assert kinds.count("typed_prompt") == 2
+    assert warning_kinds(document) == []
+
+
 # ---------------------------------------------------------------------------
 # Applications in front that left nothing in the timeline (goodall-7yv)
 

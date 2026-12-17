@@ -1,4 +1,4 @@
-# The timeline: rules version 20, schema version 9
+# The timeline: rules version 21, schema version 9
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -142,11 +142,13 @@ Mac in an export is the owner's question on Beads issue `goodall-7cs.2`
 
 A timeline holds only what goodall recorded, so work in an application
 whose agent sessions goodall does not copy, or does not yet turn into
-entries, would look like no work at all. `goodall timeline` names each such
-application it has evidence of, as a warning below the rows (`WARN`) and in
-the `warnings` of `--json`, for the work block it shows, ended or running
-(`src/goodall/attribution/timeline_gaps.py`). Nothing in the timeline file
-changes.
+entries, would look like no work at all, and a Codex thread forked from a
+thread goodall did not copy begins partway through. `goodall timeline`
+names each such application it has evidence of, and counts such threads,
+as a warning below the rows (`WARN`) and in the `warnings` of `--json`, for
+the work block it shows, ended or running
+(`src/goodall/attribution/timeline_gaps.py`). A warning changes nothing in
+the timeline file; the third kind is worked out from entries in it.
 
 The same warnings are shown, on standard error, when a work block ends and
 a person reads the command that ended it: `goodall stop` and `goodall pause`
@@ -187,6 +189,15 @@ nobody reads, nor by teardown or signing out. A work block that
    yet (Beads `goodall-fs9.36`), so it is named whenever ActivityWatch saw it in front,
    or its hooks sent a heartbeat naming a conversation during the work
    block, with how long and how many conversations.
+3. **A Codex thread forked from a thread not in the timeline**
+   (`forked_thread_start_not_in_timeline`), from version 20. One or more
+   entries `forked_from_thread_not_in_timeline` (Codex family rule 13) are
+   in the work block: each such thread begins at its fork, with no first
+   prompt. The warning counts them, says that Codex writes only what
+   happens after a fork to the forked thread's file and that goodall
+   copies a Codex thread only when it has a record inside a work block,
+   and asks for a note with `goodall annotate` if the part before the fork
+   matters.
 
 What these cannot know:
 
@@ -356,7 +367,7 @@ one object, `address`, with all five keys: it pastes into
 | `source` | `claude`, `codex`, `activitywatch`, `record_repo`, (from version 13) `goodall` for goodall's own record of something it did itself, or (from version 17, in a preview timeline only) `antigravity` |
 | `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui`, `codex_desktop`, (from version 17) `antigravity_app`, `antigravity_cli`, `antigravity_ide`, or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
-| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note`, `goodall_started_session` (from version 13), `agent_briefing` (from version 14) (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
+| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note`, `goodall_started_session` (from version 13), `agent_briefing` (from version 14), `forked_from_thread_not_in_timeline` (from version 20, Codex family rule 13) (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
 | `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on); for an Antigravity step (from version 17), its `type` when it is `USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`, `SYSTEM_MESSAGE` or `ERROR_MESSAGE` |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
 | `tool` | A tool goodall lists (the Codex tools listed are `exec`, `spawn_agent` and `wait_agent`), `mcp_tool` or `other_tool` |
@@ -477,7 +488,7 @@ by the same rules.
    in version 8. What the memory held at each access is not in the
    timeline: the pointer leads to it (the `Read`'s result, the `Write`'s
    input, or Claude Code's backup of the file edited).
-   New in version 20: a `tool_call` marked `write` or `edit`, read from the
+   New in version 21: a `tool_call` marked `write` or `edit`, read from the
    log directory, also points in `memory_backups` at Claude Code's backup of
    the memory file as it was just before. That backup is the latest one of
    the file taken at or before the tool call, by the snapshot lines of the
@@ -488,7 +499,7 @@ by the same rules.
    layer (`src/goodall/attribution/claude_file_history.py`). There is none
    when the agent created the file, when the backup was not copied, and in
    a preview timeline, which reads Claude Code's folders in place. Every
-   entry keeps the event address it had in version 19. The shape was
+   entry keeps the event address it had in version 20. The shape was
    checked against the names of the memory folders in the development
    account on 2026-12-09 (names only): both `projects/<folder>/memory/` and,
    in one older project, `projects/<folder>/MEMORY.md` were there.
@@ -537,6 +548,7 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    no entry (and not counted), `inter_agent_communication_metadata`
    included: it says only whether the `agent_message` after it starts a
    turn. From version 19 a `turn_context` is read for its model (rule 12).
+   From version 20 a fork's own `session_meta` can give one entry (rule 13).
 3. A user message is one entry: `typed_prompt` by `human`, `sdk_prompt` with no
    actor, or `entry` by `harness` for injected context. An assistant message
    is one `message_text` for each `output_text` item. `reasoning` is one
@@ -626,12 +638,13 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
       that an agent started the thread.
     - **A fork that is not a subagent.** A thread forked with
       `codex exec fork` names its parent in `forked_from_id` and carries no
-      start ordinal, so nothing in it is marked. The one seen (2026-12-09)
-      replayed nothing: its `session_meta` pointed back at the parent's
-      file instead (`forked_from_ordinal_exclusive` and `history_base`,
-      which goodall does not read), its ordinals went on from the parent's
-      last, and every record after it was its own. A fork that did replay
-      its parent's history would have that history counted again.
+      start ordinal, so nothing in it is marked replayed. The one seen
+      (2026-12-09) replayed nothing: its `session_meta` pointed back at the
+      parent's file instead (`forked_from_ordinal_exclusive` and
+      `history_base`), its ordinals went on from the parent's last, and
+      every record after it was its own. Rule 13 says when the parent is
+      not in the timeline. A fork that did replay its parent's history
+      would have that history counted again.
 12. New in version 19. A `turn_context` record names the model of the turn
     it starts, in `payload.model`. It stays in no entry, but every entry
     the model wrote after it in the same file holds that model in `model`
@@ -648,6 +661,41 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
     model comes only from its own `turn_context` records. Checked on
     2026-12-15: real `turn_context` records carry `payload.model`
     (`gpt-6-luna`).
+13. New in version 20. A thread made with `codex fork` or
+    `codex exec fork` gets a rollout file that holds only what happened
+    after the fork. Its own `session_meta` (rule 8) points back at the
+    thread it carries on from, in a `history_base` object (`thread_id`,
+    `end_ordinal_exclusive`, `end_byte_offset`), and its records'
+    `ordinal`s go on from there. When that thread is not among the threads
+    the timeline reads, the `session_meta` line gives one entry,
+    `forked_from_thread_not_in_timeline` by `harness`, at the line's time,
+    with no actor-label rule, so a reader knows that the thread's first
+    prompt and earlier turns are elsewhere. The thread is the one
+    `history_base.thread_id` names, or `forked_from_id` when it names
+    none; a `history_base` that names no thread gives the entry too. An
+    eval's timeline reads every thread copied in any work block, so a fork
+    whose parent was copied in this work block or an earlier one gives no
+    entry; a preview timeline reads only the threads chosen. Only
+    `history_base` counts: a subagent's `session_meta` names its parent in
+    `forked_from_id` too, but its file replays that history (rule 11).
+    Positions stay line numbers, so a fork's ordinals starting partway
+    through change no event address. Seen 2026-12-17 with codex-cli
+    0.177.1 (Beads memory `codex-fork-and-codex-home-2026-12-17`).
+
+    What rule 13 cannot know:
+
+    - **Which thread was forked from, from the entry.** No column holds a
+      thread's id; the pointer leads to the `session_meta`, which names it.
+    - **A fork made before the work block.** The entry is at the moment of
+      the fork. A fork made earlier and used in this work block has its
+      entry outside it, so `goodall timeline` does not show it, nor warn of
+      it, for this work block.
+    - **Whether the parent was ever copied.** A parent copied and later
+      deleted (`goodall delete`) is not read, so the fork is marked.
+    - **A running work block's parent from an earlier one.** While a work
+      block runs, its timeline is built from this work block's copies
+      only, so a fork whose parent was copied in an earlier work block is
+      marked until the work block ends.
 
 What these rules cannot know about a compaction and an agent message:
 

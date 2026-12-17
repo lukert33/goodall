@@ -141,6 +141,11 @@ class AppFamily:
       only Claude Code today, so every other family answers False, and a
       record naming one of its sessions is noted as not borne out. Never
       raises.
+    - `forked_from(agent_session)` gives the id of the session this one was
+      forked from, when its own records say so, so that a fork of
+      goodall's session is kept apart as that session is. Only the Claude
+      family forks a session goodall started; every other family leaves
+      the default, which answers None.
     """
 
     name: str
@@ -152,6 +157,7 @@ class AppFamily:
     copied_places: Callable[[Path, str], list[Path]]
     ids_named_in_record: Callable[[records.WorkBlockRecord], tuple[str, ...]]
     opens_as_goodall_run: Callable[[AgentSession], bool]
+    forked_from: Callable[[AgentSession], str | None] = lambda agent_session: None
 
 
 def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datetime) -> bool:

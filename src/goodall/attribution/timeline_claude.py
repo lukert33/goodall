@@ -57,7 +57,7 @@ How a transcript line becomes entries:
    config folder a session used. The mark is a new column and not a new
    kind, because the kind is part of the event address (ADR 0026): an
    entry marked here keeps the address it had before rule 7.
-   New in version 20: a `write` or `edit` tool call read from the log
+   New in version 21: a `write` or `edit` tool call read from the log
    directory also holds, in `memory_before`, the pointer to Claude Code's
    backup of the memory file as it was just before the change, chosen by
    goodall.attribution.claude_file_history from the Claude session's

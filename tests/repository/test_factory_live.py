@@ -11,6 +11,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -257,6 +258,29 @@ def test_the_watcher_reads_once_at_the_start_and_again_only_when_the_signature_c
         assert len(reads) == 2
     finally:
         watcher.stop()
+
+
+class ThreadInterruptedAsItStarts(threading.Thread):
+    """A thread whose `start` is hit by Ctrl-C before Python's own start runs, as a person's Ctrl-C can be."""
+
+    def start(self) -> None:
+        signal.raise_signal(signal.SIGINT)
+        super().start()
+
+
+def test_ctrl_c_while_the_watcher_starts_arrives_once_its_thread_has_started() -> None:
+    """Ctrl-C inside `Thread.start` can leave its lock half released, so the view ended with "release unlocked
+    lock" in place of stopping (goodall-6z9x). The watcher holds Ctrl-C back until the thread has started."""
+    before = signal.signal(signal.SIGINT, signal.default_int_handler)
+    watcher, _refresher, _reads = watcher_over(["a"])
+    watcher.thread = ThreadInterruptedAsItStarts(target=watcher.run, daemon=True)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            watcher.start()
+        assert watcher.thread.is_alive()
+    finally:
+        watcher.stop()
+        signal.signal(signal.SIGINT, before)
 
 
 def test_the_watcher_reads_again_after_a_heartbeat_with_no_change() -> None:

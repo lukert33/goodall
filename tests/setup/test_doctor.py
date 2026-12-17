@@ -47,8 +47,12 @@ ACCOUNT_GROUPS_COMMAND = ["/usr/bin/id", "-Gn"]
 
 # The command that asks Spotlight for every file it knows inside a folder,
 # by its full path (see goodall.setup.settings_checks). The folder differs in
-# every test, so tests build the command with this function.
-SPOTLIGHT_QUERY = "kMDItemFSName == '*'"
+# every test, so tests build the command with this function. It asks about
+# kMDItemDisplayName, which only Spotlight's index answers: a query on
+# kMDItemFSName is answered from the folder itself when the folder is not
+# indexed, so it listed every file in a correct `.noindex` folder and found
+# nothing in an indexed one (goodall-5300, docs/setup/spotlight-exclusion-findings.md).
+SPOTLIGHT_QUERY = "kMDItemDisplayName == '*'"
 
 
 def spotlight_command(folder: Path) -> list[str]:
@@ -804,6 +808,18 @@ def test_the_spotlight_question_is_a_read_only_query_of_the_log_directory_alone(
 
     spotlight_commands = [command for command in runner.calls if command.arguments[0] == "/usr/bin/mdfind"]
     assert [command.arguments for command in spotlight_commands] == [spotlight_command(healthy_account.log_directory)]
+
+
+def test_the_spotlight_question_never_asks_about_file_names_which_mdfind_answers_without_the_index(
+    healthy_account: EvalAccount,
+) -> None:
+    runner = healthy_runner()
+
+    run_goodall(["doctor"], runner)
+
+    for command in runner.calls:
+        if command.arguments[0] == "/usr/bin/mdfind":
+            assert "kMDItemFSName" not in command.arguments[-1]
 
 
 def test_unreachable_log_directory_is_a_warning_with_a_next_step_and_exits_0(healthy_account: EvalAccount) -> None:
