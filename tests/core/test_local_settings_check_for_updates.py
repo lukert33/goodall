@@ -41,18 +41,86 @@ def test_a_value_that_is_not_true_or_false_is_refused_with_a_correct_line(value:
     assert "check_for_updates = false" in problem.what_to_do_next
 
 
+def use_settings_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str) -> Path:
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path))
+    settings_file = tmp_path / "local-settings.toml"
+    settings_file.write_text(text)
+    return settings_file
+
+
 def test_the_lenient_reader_counts_a_missing_settings_file_as_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path / "nowhere"))
 
-    assert local_settings.read_check_for_updates() is True
+    setting = local_settings.read_check_for_updates()
+
+    assert setting.turned_on is True
+    assert setting.problem is None
 
 
-def test_the_lenient_reader_reads_false_from_settings_that_are_otherwise_broken(
+def test_the_lenient_reader_counts_settings_without_the_line_as_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path))
-    (tmp_path / "local-settings.toml").write_text("schema_version = 99\ncheck_for_updates = false\n")
+    use_settings_text(tmp_path, monkeypatch, "schema_version = 1\n")
 
-    assert local_settings.read_check_for_updates() is False
+    assert local_settings.read_check_for_updates().turned_on is True
+
+
+def test_the_lenient_reader_reads_false_from_settings_that_parse_but_are_otherwise_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_settings_text(tmp_path, monkeypatch, "schema_version = 99\ncheck_for_updates = false\n")
+
+    setting = local_settings.read_check_for_updates()
+
+    assert setting.turned_on is False
+    assert setting.problem is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "check_for_updates = off\n",
+        "check_for_updates = False\n",
+        "check_for_updates = false\nrecord_repo = /Users/ada/records\n",
+        'check_for_updates = "no"\n',
+    ],
+    ids=["bare word", "capitalized", "syntax error on another line", "not true or false"],
+)
+def test_the_lenient_reader_turns_the_check_off_when_it_cannot_tell(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    use_settings_text(tmp_path, monkeypatch, text)
+
+    setting = local_settings.read_check_for_updates()
+
+    assert setting.turned_on is False
+    assert setting.problem is not None
+
+
+def test_the_lenient_reader_turns_the_check_off_when_the_file_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings_file = use_settings_text(tmp_path, monkeypatch, "check_for_updates = true\n")
+    settings_file.chmod(0)
+
+    try:
+        setting = local_settings.read_check_for_updates()
+    finally:
+        settings_file.chmod(0o600)
+
+    assert setting.turned_on is False
+    assert setting.problem is not None
+    assert str(settings_file) in setting.problem
+
+
+def test_the_lenient_reader_does_not_repeat_text_from_a_file_it_cannot_parse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_settings_text(tmp_path, monkeypatch, "sk-ant-secretvalue123 = = 1\n")
+
+    setting = local_settings.read_check_for_updates()
+
+    assert setting.problem is not None
+    assert "sk-ant-secretvalue123" not in setting.problem

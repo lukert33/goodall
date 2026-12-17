@@ -24,8 +24,8 @@ Decisions a reader would otherwise reverse-engineer:
   be made, and leaves the last answer in the file untouched and shows it.
 - **A person can turn it off.** `check_for_updates = false` in local settings (goodall.core.local_settings) makes
   this command ask nothing, write nothing and exit 0, by hand or from the LaunchAgent, which stays in place so
-  turning the check off or on again never rewrites it. A value that is neither true nor false also asks nothing,
-  and says how to write it.
+  turning the check off or on again never rewrites it. Settings goodall cannot read or parse, or a value that is
+  neither true nor false, also ask nothing and say why: the person may have tried to turn the check off.
 - **Never called from a hook.** The hook path makes no network call and must stay fast.
 - **Newest tag means highest version number**, as in `goodall update`: `v0.10.0` is newer than `v0.9.0`.
 """
@@ -38,7 +38,6 @@ from pathlib import Path
 
 from goodall.core import exit_codes
 from goodall.core.local_settings import (
-    CHECK_FOR_UPDATES_MUST_BE,
     RelativeConfigDirectoryError,
     find_local_settings_location,
     read_check_for_updates,
@@ -181,9 +180,11 @@ def run_check(
     terminal: Terminal, runner: Runner, clone: Path | None, installed: str, now: datetime, as_json: bool
 ) -> int:
     """Run `goodall update --check` and return its exit code, always success."""
-    turned_on = read_check_for_updates()
-    if turned_on is not True:
-        return show_turned_off(terminal, installed, as_json, setting_unreadable=turned_on is None)
+    setting = read_check_for_updates()
+    if setting.problem is not None:
+        return show_settings_unreadable(terminal, installed, as_json, setting.problem)
+    if not setting.turned_on:
+        return show_turned_off(terminal, installed, as_json)
     if clone is None or not OWN_REPOSITORY_PATTERN.match(origin_address(runner, clone)):
         return show_not_asked(terminal, installed, as_json)
     listing = ask_for_tags(runner)
@@ -223,22 +224,41 @@ def answer_not_kept_warning() -> Failure:
     )
 
 
-def show_turned_off(terminal: Terminal, installed: str, as_json: bool, setting_unreadable: bool) -> int:
-    """Local settings turn the check off, or hold a value for it that is neither true nor false: nothing is asked."""
+def show_turned_off(terminal: Terminal, installed: str, as_json: bool) -> int:
+    """Local settings say check_for_updates = false: nothing is asked."""
     if as_json:
         terminal.write_json({"outcome": "turned_off", "installed_version": installed})
         return exit_codes.SUCCESS
-    if setting_unreadable:
-        terminal.show_paragraph(
-            "Goodall did not look for a newer version, because check_for_updates in your local settings is not true "
-            f"or false. It {CHECK_FOR_UPDATES_MUST_BE}. Write check_for_updates = true or check_for_updates = false."
-        )
-    else:
-        terminal.show_paragraph(
-            "Goodall did not look for a newer version, because your local settings turn it off "
-            "(check_for_updates = false). To look, change that line to check_for_updates = true."
-        )
+    terminal.show_paragraph(
+        "Goodall did not look for a newer version, because your local settings turn it off "
+        "(check_for_updates = false). To look, change that line to check_for_updates = true."
+    )
     return exit_codes.SUCCESS
+
+
+def show_settings_unreadable(terminal: Terminal, installed: str, as_json: bool, problem: str) -> int:
+    """Goodall cannot tell whether local settings turn the check off, so nothing is asked, and it says why."""
+    failure = settings_unreadable_failure(problem)
+    if as_json:
+        terminal.write_json(
+            {"outcome": "settings_unreadable", "installed_version": installed, "failures": [failure.as_json()]}
+        )
+        return exit_codes.SUCCESS
+    terminal.show_warnings([failure])
+    return exit_codes.SUCCESS
+
+
+def settings_unreadable_failure(problem: str) -> Failure:
+    """The check asked nothing because goodall cannot read whether local settings turn it off."""
+    return Failure(
+        kind="update_check_settings_unreadable",
+        what_happened=f"Goodall did not look for a newer version. {problem}",
+        why="Your local settings may turn the check off, so goodall asks nothing until it can read them.",
+        what_to_do_next=(
+            "Fix your local settings: goodall doctor says what is wrong in them. The line that turns the check off "
+            "is check_for_updates = false, and check_for_updates = true turns it on."
+        ),
+    )
 
 
 def show_not_asked(terminal: Terminal, installed: str, as_json: bool) -> int:

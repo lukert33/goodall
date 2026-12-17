@@ -221,8 +221,8 @@ def test_check_turned_on_in_local_settings_asks(setup: Setup) -> None:
     assert len(setup.ls_remote_calls) == 1
 
 
-def test_check_asks_when_local_settings_say_nothing_about_it_or_cannot_be_read(setup: Setup) -> None:
-    write_settings_line(setup, "this is [not toml")
+def test_check_asks_when_local_settings_say_nothing_about_it(setup: Setup) -> None:
+    write_settings_line(setup, 'contributor = "ada-lovelace"')
 
     check(setup)
 
@@ -232,8 +232,55 @@ def test_check_asks_when_local_settings_say_nothing_about_it_or_cannot_be_read(s
 def test_check_asks_nothing_when_the_setting_is_neither_true_nor_false_and_says_how_to_write_it(setup: Setup) -> None:
     write_settings_line(setup, 'check_for_updates = "no"')
 
-    code, out, _ = check(setup)
+    code, _, err = check(setup)
 
     assert code == exit_codes.SUCCESS
     assert setup.ls_remote_calls == []
-    assert "check_for_updates = true" in " ".join(out.split())
+    assert "check_for_updates = true" in " ".join(err.split())
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["check_for_updates = off", "check_for_updates = False", "check_for_updates = false\nrecord_repo = /Users/ada"],
+    ids=["bare word", "capitalized", "syntax error on another line"],
+)
+def test_check_asks_nothing_when_local_settings_cannot_be_parsed(setup: Setup, line: str) -> None:
+    write_settings_line(setup, line)
+
+    code, out, err = check(setup)
+
+    assert code == exit_codes.SUCCESS
+    assert setup.runner.calls == []
+    assert sorted(path.name for path in setup.config.iterdir()) == ["local-settings.toml"]
+    assert out == ""
+    assert "did not look for a newer version" in err
+    assert "not valid TOML" in err
+    assert "goodall doctor" in err
+
+
+def test_check_asks_nothing_when_local_settings_cannot_be_read(setup: Setup) -> None:
+    write_settings_line(setup, "check_for_updates = true")
+    settings_file = setup.config / "local-settings.toml"
+    settings_file.chmod(0)
+
+    try:
+        code, _, err = check(setup)
+    finally:
+        settings_file.chmod(0o600)
+
+    assert code == exit_codes.SUCCESS
+    assert setup.runner.calls == []
+    assert "could not read" in err
+
+
+def test_check_with_unreadable_settings_has_its_own_json_outcome(setup: Setup) -> None:
+    write_settings_line(setup, "check_for_updates = off")
+
+    code, out, _ = check(setup, "--json")
+
+    assert code == exit_codes.SUCCESS
+    document = json.loads(out)
+    assert document["outcome"] == "settings_unreadable"
+    assert document["installed_version"] == "0.1.0"
+    [failure] = document["failures"]
+    assert failure["kind"] == "update_check_settings_unreadable"

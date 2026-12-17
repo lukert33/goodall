@@ -106,9 +106,10 @@ version (goodall-oxkk.5). Left out, it means true: the owner chose a daily
 check, on by default. `check_for_updates = false` turns it off, for a Mac
 that is locked down or offline, and then the daily LaunchAgent still runs
 but asks nothing and writes nothing. Unlike every other setting, it is also
-read by `read_check_for_updates`, which never fails: the check must keep
-working in an account whose settings are missing or broken, where nobody
-has turned it off. It lives here because it is about one account (ADR 0009).
+read by `read_check_for_updates`, which never fails: with no settings file
+the check is on, because nobody has turned it off, and with a file goodall
+cannot read or parse it is off, because the person may have tried to. It
+lives here because it is about one account (ADR 0009).
 
 The file's shape is provisional by the owner's instruction (goodall-xes.8);
 `schema_version` is there so it can change.
@@ -609,29 +610,66 @@ CHECK_FOR_UPDATES_MUST_BE = (
 )
 
 
-def read_check_for_updates() -> bool | None:
+@dataclass
+class CheckForUpdatesSetting:
+    """What local settings say about the daily update check, read by `read_check_for_updates`.
+
+    `turned_on` says whether `goodall update --check` may ask GitHub.
+    `problem` is None when goodall could read the setting, and otherwise
+    says, in a sentence a person can act on, why it could not; the check is
+    then off.
+    """
+
+    turned_on: bool
+    problem: str | None = None
+
+
+def read_check_for_updates() -> CheckForUpdatesSetting:
     """Whether `goodall update --check` may ask for goodall's newest version, read without failing.
 
-    True when local settings say true, do not say, or cannot be found or
-    read: then nobody has turned the check off. False when they say false.
-    None when they hold `check_for_updates` with a value that is neither
-    true nor false; the caller asks nothing then, because a person who
-    wrote the line most likely meant to turn the check off.
+    On when there is no settings file, or a file that parses and has no
+    `check_for_updates` line: then nobody has turned the check off. Off when
+    the line says false. Also off, with a `problem`, when goodall cannot
+    tell: the file exists but cannot be read or parsed, or the line holds
+    something other than true or false. A person who wrote
+    `check_for_updates = off` meant to turn the check off, and goodall
+    promises that they can, so not knowing must ask nothing.
 
     Trap: this does not use `read_local_settings`, which refuses a file
-    with any problem at all, so a typo elsewhere would turn the check off.
+    with any problem at all, so a mistake in another setting that still
+    parses, such as an unknown `schema_version`, would turn the check off.
     """
     try:
         settings_file = find_local_settings_location().settings_file
-        settings_table = tomllib.loads(settings_file.read_bytes().decode("utf-8"))
-    except (RelativeConfigDirectoryError, OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return True
+    except RelativeConfigDirectoryError as error:
+        return CheckForUpdatesSetting(turned_on=False, problem=f"{error}, so goodall cannot find your local settings.")
+    try:
+        settings_bytes = settings_file.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        # No settings file, or no settings folder (a file stands where it should be): nobody turned the check off.
+        return CheckForUpdatesSetting(turned_on=True)
+    except OSError as error:
+        return CheckForUpdatesSetting(
+            turned_on=False, problem=f"Goodall could not read {settings_file}: {error.strerror}."
+        )
+    try:
+        settings_table = tomllib.loads(settings_bytes.decode("utf-8"))
+    except UnicodeDecodeError:
+        return CheckForUpdatesSetting(turned_on=False, problem=f"{settings_file} is not UTF-8 text.")
+    except tomllib.TOMLDecodeError as error:
+        return CheckForUpdatesSetting(
+            turned_on=False,
+            problem=f"{settings_file} is not valid TOML: {toml_error_as_shown(str(error))}.",
+        )
     if "check_for_updates" not in settings_table:
-        return True
+        return CheckForUpdatesSetting(turned_on=True)
     value = settings_table["check_for_updates"]
     if not isinstance(value, bool):
-        return None
-    return value
+        return CheckForUpdatesSetting(
+            turned_on=False,
+            problem=f"check_for_updates in {settings_file} is not true or false. It {CHECK_FOR_UPDATES_MUST_BE}.",
+        )
+    return CheckForUpdatesSetting(turned_on=value)
 
 
 def read_remote_model(settings_file: Path, settings_table: dict[str, object], problems: list[Failure]) -> str | None:
