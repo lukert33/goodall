@@ -36,10 +36,17 @@ SEAT_MODEL_DEFAULT = "opus"
 # implementation agents for factory seats where for the past week we have limited that to sonnet". So
 # factory and setup-and-surfaces, which have code to build, are back on opus; foundations and outreach
 # stay on sonnet while their queues are empty. Put a seat on the default by taking it out of the table.
+# 2026-12-17, for one day, the owner: "You can go over 90% usage today as long as that is mostly delegation
+# to sonnet for implementation." So every seat is on sonnet until the weekly window resets on 2026-12-18 at
+# 02:00 UTC. Then put back: capture on opus, foundations and outreach on sonnet, the rest out of the table.
 SEAT_MODELS: dict[str, str] = {
-    "capture": "opus",
+    "analysis": "sonnet",
+    "attribution-and-export": "sonnet",
+    "capture": "sonnet",
+    "factory": "sonnet",
     "foundations": "sonnet",
     "outreach": "sonnet",
+    "setup-and-surfaces": "sonnet",
 }
 
 # The model that makes the factory's judgments (the router's, the triage's). An alias, so that it follows
@@ -72,7 +79,9 @@ PEER_REVIEWS_PAUSED = True
 # Sessions already running finish their issue and hand off as usual, and starts resume when the window resets
 # (goodall-y44a). Seats run on the owner's subscription with extra usage turned off, so this window is the
 # real limit, not a dollar cost. Set it to 1.0 to never pause.
-USAGE_STOP_AT = 0.9
+# 2026-12-17: 0.98 for one day, on the owner's word quoted at SEAT_MODELS, so that the last of the week's usage
+# is used. The last 2% is left for running sessions to finish and hand off. Put it back to 0.9 after the reset.
+USAGE_STOP_AT = 0.98
 
 # How old a usage reading may be and still count, in seconds. The reading comes from the newest session
 # output; with none newer than this the factory starts sessions as it always did and says so in `status`.
