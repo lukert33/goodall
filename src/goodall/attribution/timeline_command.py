@@ -527,6 +527,8 @@ def describe_pointer(entry: TimelineEntry) -> str:
         pointer = f"{pointer}, event {entry.position}"
     if entry.content_block is not None:
         pointer = f"{pointer}, content block {entry.content_block}"
+    if entry.memory_before is not None:
+        pointer = f"{pointer}; memory before it: {entry.memory_before.kept_in}: {entry.memory_before.path}"
     return pointer
 
 
@@ -558,7 +560,10 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
     is about, the name of that work block's record, and None for every
     other entry. `briefed_work_block_ids` and `quoted_mistakes` are what an
     agent briefing quoted, each named by its record's id, and empty for
-    every other entry.
+    every other entry. `memory_before` is, for a tool call that changed the
+    agent's memory, where Claude Code's backup of the memory file from just
+    before is kept (`kept_in` and `path`, which `goodall logs --raw` takes),
+    and None for every other entry and when no backup was copied.
     """
     about_work_block_id = None
     if entry.work_block is not None:
@@ -569,6 +574,9 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
     quoted_mistakes = []
     for quoted in entry.quoted_mistakes:
         quoted_mistakes.append({"mistake_id": quoted.mistake.path.stem, "version": quoted.version})
+    memory_before = None
+    if entry.memory_before is not None:
+        memory_before = {"kept_in": entry.memory_before.kept_in, "path": str(entry.memory_before.path)}
     raw_record = {
         "kept_in": entry.raw_record.kept_in,
         "path": str(entry.raw_record.path),
@@ -595,6 +603,7 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "work_block_id": about_work_block_id,
         "briefed_work_block_ids": briefed_work_block_ids,
         "quoted_mistakes": quoted_mistakes,
+        "memory_before": memory_before,
         "raw_record": raw_record,
         "address": {**raw_record, "kind": entry.kind},
     }

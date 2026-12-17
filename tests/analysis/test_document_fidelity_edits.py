@@ -11,15 +11,16 @@ import hashlib
 import json
 import sqlite3
 from datetime import UTC, datetime, timedelta
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import pytest
 
 from goodall.analysis.analysis_layers import document_fidelity
 from goodall.analysis.analysis_layers.document_fidelity import delegated_edits
-from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import NamedBackup, NoticedChange
+from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import NoticedChange
 from goodall.analysis.analysis_layers.layer import LayerInputs
 from goodall.attribution import timeline
+from goodall.attribution.claude_file_history import NamedBackup
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
@@ -370,26 +371,6 @@ def test_a_subagents_edit_reads_the_backups_its_claude_session_names(log_directo
 # One rule at a time
 
 
-def test_a_files_key_is_the_first_16_hex_digits_of_the_sha256_of_its_path_as_claude_code_names_its_backups() -> None:
-    assert delegated_edits.file_key_for("/Users/ada/notes.md") == "c7894c93aabd48fe"
-
-
-def test_choose_before_backup_takes_the_latest_backup_of_that_file_at_or_before_the_edit() -> None:
-    def moment(seconds: int) -> datetime:
-        return STARTED_AT + timedelta(seconds=seconds)
-
-    named = [
-        NamedBackup(FILE_KEY, 2, moment(10)),
-        NamedBackup(FILE_KEY, 3, moment(20)),
-        NamedBackup("0123456789abcdef", 5, moment(15)),
-    ]
-
-    assert delegated_edits.choose_before_backup(named, FILE_KEY, moment(15), first_backup_kept=True) == 2
-    assert delegated_edits.choose_before_backup(named, FILE_KEY, moment(20), first_backup_kept=True) == 3
-    assert delegated_edits.choose_before_backup(named, FILE_KEY, moment(5), first_backup_kept=True) == 1
-    assert delegated_edits.choose_before_backup(named, FILE_KEY, moment(5), first_backup_kept=False) is None
-
-
 def test_reading_a_transcript_counts_lines_as_the_timeline_does_and_skips_what_it_cannot_read(tmp_path: Path) -> None:
     transcript = tmp_path / "transcript.jsonl"
     lines = [
@@ -409,25 +390,6 @@ def test_reading_a_transcript_counts_lines_as_the_timeline_does_and_skips_what_i
     assert facts.results_by_tool_use_id == {"toolu_1": delegated_edits.ToolResultBlock(4, 0, True)}
     assert facts.named_backups == [NamedBackup(FILE_KEY, 2, STARTED_AT)]
     assert facts.edited_text_files == [NoticedChange(FILE_KEY, STARTED_AT + timedelta(seconds=7))]
-
-
-def test_choose_after_backup_takes_the_earliest_backup_of_that_file_taken_after_the_turns_last_edit() -> None:
-    def moment(seconds: int) -> datetime:
-        return STARTED_AT + timedelta(seconds=seconds)
-
-    # Each snapshot repeats the latest backup until a newer one is taken, so v2 is named twice.
-    named = [
-        NamedBackup(FILE_KEY, 2, moment(10)),
-        NamedBackup(FILE_KEY, 2, moment(10)),
-        NamedBackup(FILE_KEY, 4, moment(40)),
-        NamedBackup(FILE_KEY, 3, moment(30)),
-        NamedBackup("0123456789abcdef", 5, moment(20)),
-    ]
-
-    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(5)) == 2
-    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(10)) == 3
-    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(35)) == 4
-    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(40)) is None
 
 
 def test_an_edited_text_file_notice_counts_for_a_files_edits_until_the_agent_next_edits_it_after_a_new_backup(
@@ -501,11 +463,3 @@ def test_a_backup_that_is_not_utf8_text_cannot_be_replayed(log_directory: Path, 
     _, rows = analyze(log_directory, tmp_path)
 
     assert (rows[0]["replay_outcome"], rows[0]["replay_failure_reason"]) == ("not_replayable", "not_text")
-
-
-def test_a_subagents_transcript_belongs_to_the_claude_session_whose_folder_holds_it() -> None:
-    main = PurePosixPath(f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl")
-    subagent = PurePosixPath(f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}/subagents/agent-example.jsonl")
-
-    assert delegated_edits.claude_session_transcript(main) == (CLAUDE_SESSION, main)
-    assert delegated_edits.claude_session_transcript(subagent) == (CLAUDE_SESSION, main)
