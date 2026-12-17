@@ -79,9 +79,12 @@ OTHER_SOURCES = [
     "src/goodall/surfaces/pages.py",
     "src/goodall/surfaces/setup_page.py",
     "src/goodall/surfaces/teardown_steps_page.py",
+    "src/goodall/surfaces/update_page.py",
     "src/goodall/surfaces/work_block_page.py",
 ]
 ONE_TIME_CODE = "0123456789abcdef"
+# Where the menu bar icon writes down a failed command, as its failure line names it (menu-bar-icon/main.swift).
+MENU_BAR_LOG_FOR_PEOPLE = "~/Library/Logs/goodall/menu-bar-icon.log"
 NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
 # Small helpers the page's own script lacks, run after each page loads. They do what a person does: type in a
@@ -823,6 +826,9 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
     from goodall.surfaces import backfill_choice_page
 
     backfill_page = backfill_choice_page.SAMPLE_COPY
+    from goodall.surfaces import update_page
+
+    update_page_file = update_page.write_page(folder, "0.2.0")
 
     note_words = "We agreed to keep the planner's data model as it is until the garden layout is settled."
     mistake_words = "The agent chose a new date library without asking, and the tests passed only on its own machine."
@@ -1050,6 +1056,16 @@ def other_page_shots(folder: Path, workspace: Path) -> list[Shot]:
             [],
             2000,
         ),
+        Shot(
+            "update-page",
+            "update-page",
+            "Update goodall for every account",
+            "A newer version exists and goodall is installed for every account",
+            "`goodall update --page`, or Update available… in the menu bar icon's menu",
+            update_page_file,
+            [],
+            2000,
+        ),
     ]
 
 
@@ -1148,6 +1164,26 @@ def menu_bar_shots(folder: Path, workspace: Path) -> list[Shot]:
                      "mark_mistake": True, "work_blocks": True, "keep_recording": True},
          "time_limit": {"stops_at": "2026-12-14T12:30:00Z", "near": True, "keep_for_label": "For another 2 h, until 14:30"}},
     )  # fmt: skip
+    update_offer = {"newest_version": "0.2.0", "install": "home_folder", "label": "Update goodall to 0.2.0"}
+    idle_with_update = state(
+        "not_recording", "Not recording", True, False, False, False,
+        {"enabled": {"record_work_block": True, "pause": False, "stop_recording": False, "add_note": True,
+                     "mark_mistake": True, "work_blocks": True, "update": True},
+         "update": update_offer},
+    )  # fmt: skip
+    recording_with_update = state(
+        "recording", "Recording planning since 09:30", False, True, True, True,
+        {"enabled": {"record_work_block": False, "pause": True, "stop_recording": True, "add_note": True,
+                     "mark_mistake": True, "work_blocks": True, "update": False},
+         "update": update_offer},
+    )  # fmt: skip
+    page_offer = {"newest_version": "0.2.0", "install": "every_account", "label": "Update available…"}
+    idle_with_page = state(
+        "not_recording", "Not recording", True, False, False, False,
+        {"enabled": {"record_work_block": True, "pause": False, "stop_recording": False, "add_note": True,
+                     "mark_mistake": True, "work_blocks": True, "update": True},
+         "update": page_offer},
+    )  # fmt: skip
     not_set_up = json.dumps({
         "schema_version": 1, "state": "not_recording", "status_line": "Not set up", "account_mode": None,
         "work_block": None, "paused_work_block": None, "workstreams": [],
@@ -1172,10 +1208,23 @@ def menu_bar_shots(folder: Path, workspace: Path) -> list[Shot]:
         ("menu-bar-7-needs-attention", "Needs attention", "A menu command failed; a red mark stays until the menu is opened",
          [answered(recording), {"event": "item_chosen", "titles": ["Stop recording"]},
           {"event": "command_finished", "exit_code": 1}, answered(idle)]),
+        ("menu-bar-8-update-offered", "A newer version exists", "goodall is in the home folder; the item sits above Quit goodall",
+         [answered(idle_with_update)]),
+        ("menu-bar-9-updating", "Updating", "Update goodall to 0.2.0 was chosen and the command is running",
+         [answered(idle_with_update), {"event": "item_chosen", "titles": ["Update goodall to 0.2.0"]}]),
+        ("menu-bar-10-update-did-not-work", "The update did not work", "The command failed; the item stays",
+         [answered(idle_with_update), {"event": "item_chosen", "titles": ["Update goodall to 0.2.0"]},
+          {"event": "command_finished", "exit_code": 1}, answered(idle_with_update)]),
+        ("menu-bar-11-update-gray-while-recording", "A newer version exists, while recording",
+         "goodall update refuses during a work block, so the item is gray", [answered(recording_with_update)]),
+        ("menu-bar-12-update-available", "A newer version exists, installed for every account",
+         "Only an administrator can update; the item opens a page that says how", [answered(idle_with_page)]),
+        ("menu-bar-13-opening-update-page", "Opening the update page", "Update available… was chosen and the command is running",
+         [answered(idle_with_page), {"event": "item_chosen", "titles": ["Update available…"]}]),
     ]  # fmt: skip
     shots = []
     for name, title, state_words, events in scenarios:
-        document = {"goodall_is_known": True, "log_path_for_people": "~/evals/garden-pilot-logs", "events": events}
+        document = {"goodall_is_known": True, "log_path_for_people": MENU_BAR_LOG_FOR_PEOPLE, "events": events}
         output = subprocess.run([str(driver)], input=json.dumps(document), capture_output=True, text=True, check=True)
         rendering = json.loads(output.stdout)[-1]
         page = folder / f"{name}.html"
@@ -1229,6 +1278,7 @@ SURFACE_NAMES = {
     "teardown-steps-page": "The teardown steps page",
     "insights-approval-page": "The insights approval page",
     "backfill-choice-page": "The backfill choice page",
+    "update-page": "The update page",
     "menu-bar-icon": "The menu bar icon",
     "parts": "Parts to reuse",
 }

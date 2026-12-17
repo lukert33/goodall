@@ -1,4 +1,4 @@
-# The timeline: rules version 21, schema version 9
+# The timeline: rules version 21, schema version 11
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -354,6 +354,7 @@ one object, `address`, with all five keys: it pastes into
 | `id` | A number |
 | `started_at`, `ended_at` | Times |
 | `end_state` | `clean`, `abnormal` or `inferred` |
+| `account_mode` | New in schema version 10. `dedicated` or `mixed` (ADR 0021): whether the work block was recorded in an eval account used for nothing else or in a person's own account. A record written before goodall recorded it is `dedicated`, since every eval account was dedicated then; a record holding any other value, which only a hand-edited file can, leaves it empty |
 | `raw_record_id` | The pointer to its record. The record's file name is the work block's id |
 
 **`entries`**: one row for each entry, numbered in time order.
@@ -406,7 +407,7 @@ entry, one row for each marked mistake it quoted, in the order it quoted them.
 `briefed_work_block_ids` (a list of work block ids) and `quoted_mistakes`
 (a list of `mistake_id` and `version`), both empty for every other entry.
 
-**`memory_backups`**: new in schema version 9. For a `tool_call` that wrote or
+**`memory_backups`**: new in schema version 11. For a `tool_call` that wrote or
 edited the agent's memory (Claude family rule 7), one row pointing at Claude
 Code's backup of the memory file as it was just before, when that backup was
 copied.

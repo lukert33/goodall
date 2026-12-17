@@ -416,6 +416,15 @@ def test_waiting_says_so_when_inline_comments_cannot_be_read(workspace: FactoryW
     assert any("inline review comments" in warning for warning in listed["warnings"])
 
 
+def test_the_warning_for_unreadable_inline_comments_starts_with_one_the(workspace: FactoryWorkspace) -> None:
+    workspace.make_gh_api_fail()
+
+    listed = waiting(workspace)
+
+    warning = next(str(warning) for warning in listed["warnings"] if "inline review comments" in str(warning))
+    assert warning.startswith("The inline review comments and reviews on ")
+
+
 def test_an_owner_comment_from_the_last_half_hour_is_not_yet_listed_as_waiting(workspace: FactoryWorkspace) -> None:
     workspace.add_review_comment(7, "Rename the flag.", "2999-01-01T00:00:00Z")
     workspace.make_bd_fail()

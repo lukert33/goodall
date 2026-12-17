@@ -1,4 +1,4 @@
-# The Scout export, version 7
+# The Scout export, version 8
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,10 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 8 says on each work block's transcript, and on each Claude
+session inside a work block, which account mode its work blocks were
+recorded in, `dedicated` or `mixed` (ADR 0021; `goodall_account_mode`
+below).
 Version 7 puts a note in place of the words of a session that were given
 to an agent at the person's request (ADR 0048), in the transcript and in
 the prompt's human-action event, and counts the blocks it replaced in
@@ -247,6 +251,7 @@ filter them with `like`, for example
 | `goodall_work_block_id`, `goodall_work_block_ids` | all | The one work block, or empty when there are none or several; and the list of all |
 | `goodall_workstream`, `goodall_workstreams` | all | The same, for effective workstreams |
 | `goodall_contributor_id`, `goodall_contributor_ids` | all | The same, for contributors |
+| `goodall_account_mode`, `goodall_account_modes` | all | The same, for the account mode each work block was recorded in (ADR 0021): `dedicated` or `mixed`. A work block recorded before goodall wrote the account mode is `dedicated`, since every eval account was dedicated then; one whose record holds any other value (only a hand-edited file can) adds nothing to the list. New in export rules version 8 |
 | `goodall_human_entries`, `goodall_ai_entries`, `goodall_harness_entries`, `goodall_unlabeled_entries` | Claude sessions | Entries of the session's own transcripts by actor label (actor-label-rules.md), each entry once |
 | `goodall_human_actions`, `goodall_human_actions_by_kind`, `goodall_refused_prompts`, `goodall_unfamiliar_entries` | Claude sessions | Human actions from the session and its subagents, each entry once |
 | `goodall_given_words_noted` | Claude sessions | How many blocks of words in the raw copy the transcript was made from have the note in their place, because they were given to an agent; 0 when none. Each part of a session split by /clear carries the whole file's count |

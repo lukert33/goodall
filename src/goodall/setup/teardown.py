@@ -18,17 +18,24 @@ What it removes, in this order (each is one `Removal`):
    bootout`), because the LaunchAgent would otherwise start it again: it
    brings the icon back after any exit that is not clean, and a signal is
    not clean. One that `goodall start` opened is ended with `pkill`.
-3. goodall's hooks in Claude Code's settings and its entry in
+3. The LaunchAgents onboarding wrote in this account's own
+   `~/Library/LaunchAgents`: ActivityWatch's, and the one that runs
+   `goodall update --check` once a day (goodall-oxkk.5). Each is unloaded
+   first when launchd has it. The update check's is left out of the
+   teardown record, as the hooks-off file is: it is about goodall, not
+   about the eval, and the record names only what the eval's setup was.
+4. goodall's hooks in Claude Code's settings and its entry in
    Antigravity's hooks file. Every other hook and setting is kept as it
    was; an event whose only hooks were goodall's goes with them, as does
    a `hooks` table left empty, because goodall added them.
-4. The first-sign-in-done marker, the hooks-off file, the env file and
-   local settings, and goodall's settings folder if that leaves it empty.
+5. The first-sign-in-done marker, the hooks-off file, the update check's
+   last answer (`update-check.json`), the env file and local settings, and
+   goodall's settings folder if that leaves it empty.
    The hooks-off file (goodall.capture.hook_commands) is the switch that
    turns every goodall hook off; left behind, a later `goodall onboard`
    would start with its hooks off (goodall-wpiq). Goodall did not install
    it, so it is not one of the teardown record's items.
-5. From an administrator account only, with `sudo` and the terminal handed
+6. From an administrator account only, with `sudo` and the terminal handed
    over, as the administrator install does (goodall.setup.administrator_install):
    the two LaunchAgents, the PATH file and the staged files, then the
    staging folder. With `--include-installed-goodall` as well, goodall
@@ -124,6 +131,7 @@ from goodall.setup.onboard import goodall_commands_in, without_goodall_hooks, wr
 from goodall.setup.program_checks import ACCOUNT_GROUPS_COMMAND, ADMINISTRATOR_GROUPS
 from goodall.setup.secrets_checks import ENV_FILE_NAME
 from goodall.setup.sign_in import FIRST_SIGN_IN_DONE_FILE_NAME, SIGN_IN_LOG_IN_HOME
+from goodall.setup.update_check import ANSWER_FILE_NAME as UPDATE_CHECK_ANSWER_FILE_NAME
 from goodall.surfaces import menu_bar_icon, teardown_steps_page
 
 # The flag that makes teardown remove anything, and the one that adds goodall itself.
@@ -201,8 +209,10 @@ class Removal:
     """One thing teardown would remove or end, and how.
 
     `id` is stable, for agents: one of records.TEARDOWN_ITEMS for a file or
-    folder goodall installed or added, "hooks_off_file" for the switch a
-    person or agent may have made, or "recording" and "menu_bar_icon" for
+    folder goodall installed or added for the eval, "hooks_off_file" for
+    the switch a person or agent may have made, "update_check_agent" and
+    "update_check_answer" for what is about goodall rather than the eval,
+    which the teardown record leaves out, or "recording" and "menu_bar_icon" for
     what is ended rather than removed. `what` names it for a person; `path` is where it is, or None
     for recording.
     """
@@ -428,6 +438,9 @@ def plan_teardown(runner: Runner, include_installed_goodall: bool) -> TeardownPl
     activitywatch_agent = plan_activitywatch_launch_agent(runner)
     if activitywatch_agent is not None:
         plan.removals.append(activitywatch_agent)
+    update_check_agent = plan_update_check_launch_agent(runner)
+    if update_check_agent is not None:
+        plan.removals.append(update_check_agent)
     for hooks_reading in [plan_claude_code_hooks(), plan_antigravity_hooks()]:
         if isinstance(hooks_reading, Failure):
             failures.append(hooks_reading)
@@ -507,6 +520,26 @@ def plan_activitywatch_launch_agent(runner: Runner) -> Removal | None:
         details.append("launchd has it loaded, so it is unloaded first, which ends the ActivityWatch it started")
     steps.append(RemoveFile(agent_file))
     return Removal("activitywatch_agent", "ActivityWatch LaunchAgent", agent_file, details, steps)
+
+
+def plan_update_check_launch_agent(runner: Runner) -> Removal | None:
+    """Unload and remove the LaunchAgent onboarding wrote to run `goodall update --check` once a day (goodall-oxkk.5).
+
+    Unloaded first when launchd has it, as ActivityWatch's is, so launchd
+    does not run the check again before the next sign-in.
+    """
+    agent_file = system_places.update_check_agent_file()
+    if not os.path.lexists(agent_file):
+        return None
+    steps: list[Step] = []
+    details = ["goodall wrote it so that launchd runs goodall update --check once a day"]
+    service = f"gui/{os.getuid()}/{system_places.UPDATE_CHECK_LABEL}"
+    loaded = runner.run(Command([LAUNCHCTL, "print", service], output=OutputMode.DISCARD))
+    if loaded.succeeded:
+        steps.append(RunCommand(Command([LAUNCHCTL, "bootout", service])))
+        details.append("launchd has it loaded, so it is unloaded first")
+    steps.append(RemoveFile(agent_file))
+    return Removal("update_check_agent", "Update check LaunchAgent", agent_file, details, steps)
 
 
 def plan_claude_code_hooks() -> Removal | Failure | None:
@@ -593,7 +626,7 @@ def plan_antigravity_hooks() -> Removal | Failure | None:
 
 
 def plan_account_files(location: LocalSettingsLocation) -> list[Removal]:
-    """The marker, the hooks-off file, the env file and local settings: goodall's files here (module docstring)."""
+    """The marker, the hooks-off file, the update check's answer, the env file and local settings (module docstring)."""
     removals = []
     marker = location.config_directory / FIRST_SIGN_IN_DONE_FILE_NAME
     if os.path.lexists(marker):
@@ -603,6 +636,18 @@ def plan_account_files(location: LocalSettingsLocation) -> list[Removal]:
     if os.path.lexists(hooks_off):
         details = ["turns goodall's hooks off; a later goodall onboard would otherwise start with them off"]
         removals.append(Removal("hooks_off_file", "Hooks-off file", hooks_off, details, [RemoveFile(hooks_off)]))
+    update_check_answer = location.config_directory / UPDATE_CHECK_ANSWER_FILE_NAME
+    if os.path.lexists(update_check_answer):
+        details = ["the last answer to whether a newer version of goodall exists"]
+        removals.append(
+            Removal(
+                "update_check_answer",
+                "Update check answer",
+                update_check_answer,
+                details,
+                [RemoveFile(update_check_answer)],
+            )
+        )
     env_file = location.config_directory / ENV_FILE_NAME
     if os.path.lexists(env_file):
         details = ["holds only references into the secrets manager, never a secret; the secrets stay there"]

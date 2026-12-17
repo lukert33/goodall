@@ -43,6 +43,8 @@ The document, which is a stable contract with the helper
     ask_notification_permission   true once goodall is set up here: the icon may ask macOS
     hooks_off           true while the hooks-off file exists, so goodall's hooks do nothing
     hooks_off_line      while hooks_off, the gray line the menu shows under the status line; else null
+    update              null, or {newest_version, install, label} when a newer goodall exists (goodall-oxkk.6):
+                        install is "home_folder" or "every_account"; label is the menu item's title
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -102,6 +104,16 @@ Decisions a reader would otherwise reverse-engineer:
   menu shows no terminal warning, so the menu says so itself. The line
   names the file as a person would type it. Adding the keys did not raise
   `schema_version`.
+- `update` (goodall-oxkk.6) is read from the file `goodall update --check` keeps, whether or not setup is usable:
+  a new version has nothing to do with the eval. The file's own `update_available` is not trusted, because
+  `goodall update` does not rewrite the file: after a successful update it would go on saying "yes". The newest
+  version in the file is compared with the version that is running now, and since each run of this command
+  is a new process of whatever goodall is installed then, the offer goes away by itself once the update worked.
+  `install` tells the menu which command the item runs: `goodall update` for a home-folder install, a page
+  for the every-account install, which only an administrator can update. `enabled.update` is false while
+  recording in a home-folder install (an update changes goodall under the hooks, which `goodall update` refuses
+  during a work block), and true otherwise: the page changes nothing. Adding the keys did not raise
+  `schema_version`.
 - The exit code is 0 when setup is usable and 1 when it is not. The
   document is printed either way, and the helper reads the document.
 """
@@ -114,6 +126,7 @@ from goodall.capture.work_block_commands import Clock, describe_duration, find_e
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.terminal import Failure, Terminal
+from goodall.setup import update_check, update_command
 
 # The version of the document's shape, written into it as `schema_version`.
 ICON_STATE_SCHEMA_VERSION = 1
@@ -123,6 +136,12 @@ PAUSED = "paused"
 NOT_RECORDING = "not_recording"
 
 NOT_RECORDING_LINE = "Not recording"
+
+# Which kind of goodall install the `update` key describes, and the title of the menu item for the one only an
+# administrator can update.
+HOME_FOLDER_INSTALL = "home_folder"
+EVERY_ACCOUNT_INSTALL = "every_account"
+UPDATE_PAGE_LABEL = "Update available…"
 
 # The two reasons setup can be unusable, in words the menu can show. Neither
 # says "eval"; `goodall status` gives the full account.
@@ -221,6 +240,8 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
         if workstream != settings.main_workstream:
             workstreams.append({"name": workstream, "main": False})
 
+    update = update_offer()
+
     # Before the first work block the work-blocks folder is not there yet.
     watch_folder = work_blocks.WorkBlockFiles(log_directory).folder
     if not watch_folder.is_dir():
@@ -248,12 +269,14 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
             "work_blocks": True,
             # Offered while a time limit applies to the work block that is recording.
             "keep_recording": time_limit is not None,
+            "update": update_is_enabled(update, state),
         },
         "time_limit": time_limit,
         "setup": {"usable": True, "reason": None},
         "watch_folder": str(watch_folder),
         "ask_notification_permission": True,
         **hooks_off_keys(),
+        "update": update,
     }
 
 
@@ -264,6 +287,7 @@ def unusable_document(failures: list[Failure]) -> dict[str, object]:
     to its log directory (ADR 0008), so the state is "not recording".
     There is no folder to watch; the helper asks again on its slow poll.
     """
+    update = update_offer()
     reason = CANNOT_RECORD_REASON
     for failure in failures:
         if failure.kind == "local_settings_missing":
@@ -284,13 +308,45 @@ def unusable_document(failures: list[Failure]) -> dict[str, object]:
             "mark_mistake": False,
             "work_blocks": False,
             "keep_recording": False,
+            "update": update_is_enabled(update, NOT_RECORDING),
         },
         "time_limit": None,
         "setup": {"usable": False, "reason": reason},
         "watch_folder": None,
         "ask_notification_permission": False,
         **hooks_off_keys(),
+        "update": update,
     }
+
+
+def update_offer() -> dict[str, object] | None:
+    """The `update` key: what the menu offers when a newer goodall exists, else None. Reads one small file."""
+    answer = update_check.read_last_answer()
+    if answer is None:
+        return None
+    newest_version = answer.get("newest_version")
+    if not isinstance(newest_version, str):
+        return None
+    newest_numbers = update_check.version_numbers(newest_version, update_check.VERSION_PATTERN)
+    installed_numbers = update_check.version_numbers(update_command.installed_version(), update_check.VERSION_PATTERN)
+    if newest_numbers is None or installed_numbers is None or newest_numbers <= installed_numbers:
+        return None
+    if update_command.running_from_every_account_install():
+        return {"newest_version": newest_version, "install": EVERY_ACCOUNT_INSTALL, "label": UPDATE_PAGE_LABEL}
+    return {
+        "newest_version": newest_version,
+        "install": HOME_FOLDER_INSTALL,
+        "label": f"Update goodall to {newest_version}",
+    }
+
+
+def update_is_enabled(update: dict[str, object] | None, state: str) -> bool:
+    """Whether the update item can be chosen now: the page always, `goodall update` only outside a work block."""
+    if update is None:
+        return False
+    if update["install"] == EVERY_ACCOUNT_INSTALL:
+        return True
+    return state != RECORDING
 
 
 def hooks_off_keys() -> dict[str, object]:

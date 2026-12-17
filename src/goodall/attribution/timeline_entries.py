@@ -579,12 +579,15 @@ class TimelineWorkBlock:
 
     Its id and its workstream are not held: the id is the name of the
     record's file, which the pointer gives, and a workstream's name is a
-    person's words.
+    person's words. `account_mode` is `dedicated` or `mixed` (ADR 0021),
+    or None when the record holds a value off that list
+    (goodall.attribution.timeline_records.account_mode_of).
     """
 
     started_at: datetime
     ended_at: datetime
     end_state: str | None
+    account_mode: str | None
     raw_record: RawRecordPointer
 
 
