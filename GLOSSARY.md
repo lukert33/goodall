@@ -341,7 +341,7 @@ A named, lasting role in building goodall, covering one area of it. Every agent 
 _Avoid_: Agent (when the lasting role is meant), persona, role agent, crew member
 
 **Consulting session**:
-An agent session that reads, reports, discusses and files issues with the owner, and holds no seat, makes no commits and writes no handoff note. What it files is labeled `seat:<key>` and `filed-by-consulting`. It never marks a seat held, so the factory can still start that seat.
+An agent session that reads, reports, discusses and files issues with the owner, and holds no seat, makes no commits and writes no handoff note. Any session started without `GOODALL_SEAT` is one (ADR 0042); the owner opens an implementing session by setting it. What it files is labeled `seat:<key>` and `filed-by-consulting`. It never marks a seat held, so the factory can still start that seat.
 _Avoid_: Advisor session, read-only seat, guest seat
 
 **Charter**:
