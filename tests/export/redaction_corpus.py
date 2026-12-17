@@ -324,6 +324,16 @@ PLANTED_VALUES = [
         ["/opt/made-up", "DB_PASSWORD"],
     ),
     PlantedValue(SECRETS, {"Key": "ApiToken", "Value": "madeuptokenvalue"}, ["madeuptokenvalue"], ["ApiToken"]),
+    # A nearer name like a secret wins over an outer one with "token" in it,
+    # under which digits alone would be kept as a count.
+    PlantedValue(SECRETS, {"token_request": {"password": 73914286}}, ["73914286"], ["password"]),
+    PlantedValue(SECRETS, {"token_request": {"password": "73914286"}}, ["73914286"], ["password"]),
+    PlantedValue(
+        SECRETS,
+        {"tokens": [{"name": "password", "value": "73914286"}]},
+        ["73914286"],
+        ['"name": "password"'],
+    ),
     # ---- Card numbers stored as numbers (goodall-rh1e) ----------------------
     PlantedValue(CARD_NUMBERS, {"card": 4111111111111111, "cvc": 123}, ["4111111111111111"], ['"cvc": 123']),
     PlantedValue(CARD_NUMBERS, {"payment": {"number": 5555555555554444}}, ["5555555555554444"]),

@@ -18,7 +18,7 @@ to a public dataset that relied on pattern rules.
 | Rule | Finds | Becomes |
 |---|---|---|
 | Secrets, in a known key format | The key formats in `src/goodall/core/quoting.py` (Anthropic, OpenAI, GitHub, AWS access key ids, Slack, Google, 1Password, JSON Web Tokens), and a PEM private key from its first line to its last | `[SECRET_n]` |
-| Secrets, named like a secret | The value given to a name holding `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential` (`DB_PASSWORD=...`, `"api_key": "..."`), when it is 6 characters or longer; the whole of a text or whole number, 6 characters or longer, held under a dictionary key with such a name (`{"password": "..."}` in a tool's arguments), or anywhere inside a dictionary or list under such a key (`{"password": {"value": "..."}}`), or as the `value` beside a `name` or `key` with such a name (`{"name": "DB_PASSWORD", "value": "..."}`); what follows `Authorization: Bearer`, `Basic` or `Token`; and `Bearer` followed by 16 or more characters | `[SECRET_n]` |
+| Secrets, named like a secret | The value given to a name holding `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential` (`DB_PASSWORD=...`, `"api_key": "..."`), when it is 6 characters or longer; the whole of a text or whole number, 6 characters or longer, held under a dictionary key with such a name (`{"password": "..."}` in a tool's arguments), or anywhere inside a dictionary or list under such a key (`{"password": {"value": "..."}}`), or as the `value` beside a `name` or `key` with such a name (`{"name": "DB_PASSWORD", "value": "..."}`), whose name stays readable. Every such name above a value is asked, and one is enough: digits under `token_request` alone are a count, but under `{"token_request": {"password": ...}}` they are replaced; what follows `Authorization: Bearer`, `Basic` or `Token`; and `Bearer` followed by 16 or more characters | `[SECRET_n]` |
 | Secrets, by shape alone | Any run of 20 or more letters, digits, `-`, `_` and `+` that holds both a letter and a digit | `[SECRET_n]` |
 | Email addresses | The shape of the email pattern in `src/goodall/capture/records.py`, written again in `src/goodall/export/redaction.py` so that long runs of text are quick to read; change both together | `[EMAIL_n]` |
 | Phone numbers | Three written forms: `+` and a country code (`+44 7700 900123`); North American (`202-555-0143`, `(202) 555-0143`, `202.555.0143`); and starting with `0` with spaces or hyphens (`020 7946 0958`) | `[PHONE_n]` |
@@ -97,6 +97,9 @@ Where a rule has to guess, it guesses toward replacing.
   export's output counts these apart, as "long runs of letters and digits".
 - A value after a name such as `token` or `password` is replaced even when
   it is code (`password = read_password()`).
+- Everything inside a dictionary under a name like a secret is replaced
+  when it is 6 characters or longer, settings and counts among them
+  (`{"password": {"token_count": 12345678}}`).
 - About one 13-to-19-digit number in ten passes the Luhn check by chance
   and becomes `[CARD_n]`, a time in milliseconds stored as a number among
   them. A version string with four parts (`1.2.3.4`)
@@ -183,7 +186,7 @@ that are gone after redaction, with what must stay still there.
 
 | Rule | Planted | Found |
 |---|---|---|
-| Secrets | 31 | 31 |
+| Secrets | 34 | 34 |
 | Email addresses | 5 | 5 |
 | Phone numbers | 8 | 8 |
 | Card numbers | 10 | 10 |
