@@ -297,8 +297,8 @@ def look_at_github() -> Reading:
         inline_items = rest_items(f"{api_path}/comments")
         review_items = rest_items(f"{api_path}/reviews")
         if inline_items is None or review_items is None:
-            unread = f"the inline review comments and reviews on {url} could not be read"
-            warnings.append(f"The {unread}, so the owner's comments among them are not in this list.")
+            unread = f"The inline review comments and reviews on {url} could not be read"
+            warnings.append(f"{unread}, so the owner's comments among them are not in this list.")
         else:
             comments += inline_comments(inline_items) + review_summaries(review_items)
         pull_requests.append(

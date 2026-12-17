@@ -253,6 +253,18 @@ def test_no_file_in_time_is_no_answer_and_the_wait_is_the_minutes_asked_for(
     assert len(no_real_waiting) == 120
 
 
+def test_control_c_while_waiting_is_stopped_not_no_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def press_control_c(*arguments: object, **keywords: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pages, "wait_for_saved_file", press_control_c)
+
+    answer, _, _ = ask_with(tmp_path, lambda document: None)
+
+    assert answer.outcome == "stopped"
+    assert answer.app_sources == () and answer.folders == ()
+
+
 def test_antigravity_is_refused_when_a_project_was_left_unticked(tmp_path: Path) -> None:
     answer, screen, _ = ask_with(
         tmp_path,
@@ -301,13 +313,17 @@ def test_a_file_with_an_unknown_layout_version_is_refused_with_what_to_do(tmp_pa
     assert "report" in screen
 
 
-def test_a_page_that_could_not_open_is_said_with_where_to_find_it(tmp_path: Path) -> None:
+def test_a_page_that_could_not_open_stops_at_once_and_leaves_the_words_to_the_caller(
+    tmp_path: Path, no_real_waiting: list[float]
+) -> None:
     runner = FakeRunner()
     runner.answer_with("open", lambda command: ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=1))
     screen = io.StringIO()
     terminal = Terminal(screen, screen, standard_input=io.StringIO())
 
-    insights_approval_page.ask(terminal, runner, REQUEST, 1)
+    answer = insights_approval_page.ask(terminal, runner, REQUEST, 1)
 
-    assert "could not open" in screen.getvalue()
-    assert "Finder" in screen.getvalue()
+    assert answer.outcome == "page_not_opened"
+    assert answer.app_sources == ()
+    assert no_real_waiting == []
+    assert screen.getvalue() == ""

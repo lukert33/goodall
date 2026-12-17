@@ -89,7 +89,7 @@ record".
 
 ### The records of the highlighted steps
 
-New in rules version 15 (Beads `goodall-5rj.6`, the format the owner named
+New in rules version 16 (Beads `goodall-5rj.6`, the format the owner named
 on 2026-12-13 in `goodall-q55e`). With `--highlighted-records` the export
 carries the words of the steps the person highlighted, redacted, and keeps
 the rest of the range as metadata. The code that finds a step's record is
@@ -317,6 +317,14 @@ the timeline or an export drops those attributes at that point.
 `tests/export/test_export_metadata.py` fails if any of them reaches the
 export.
 
+A work block's machine facts are never exported: the Mac's hostname, and
+the macOS, goodall and Claude Code versions its record keeps. The export
+reads a work block's times and end state and nothing else of it.
+`test_a_work_blocks_machine_facts_appear_nowhere_in_an_eval_export_at_any_tier`
+and its `_in_a_preview_export_` twin, in
+`tests/export/test_export_metadata.py`, fail if any of them reaches an
+export of any tier.
+
 An export is never written inside Claude Code's own folder
 (`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this
 account has an eval, never in its log directory outside `exports/`. A
@@ -434,7 +442,7 @@ to its last's. Each entry is counted once. `--json` gives the same count
 as `counts.highlighted_entries` (0 with no highlights), and the summary
 in Terminal says it beside the count of all steps. Nothing warns of a
 window any more, and the evidence header no longer counts what was
-"left out" outside it. From rules version 15 the steps it counts are the
+"left out" outside it. From rules version 16 the steps it counts are the
 ones whose records the tier of the highlighted steps' records carries
 ("The records of the highlighted steps"). A highlight's context window
 still chooses none: it marks the steps to look at around it.
@@ -506,17 +514,25 @@ are.
 5. **An entry keeps only these**: `started_at`, `duration_seconds`,
    `actor`, `kind`, `category`, `tool`, `application`, `outcome`,
    `in_subagent`, `source`, `source_application`, and its `session`,
-   `project` and `work_block`, and, from version 15, in the tier that
+   `project` and `work_block`, and, from version 16, in the tier that
    carries them, a highlighted step's `record`. A work block keeps
-   `started_at`, `ended_at` and `end_state`.
+   `started_at`, `ended_at`, `end_state` and (new in rules version 15, Beads `goodall-h78k`)
+   `account_mode`: `dedicated` or `mixed`, the account mode it was
+   recorded in (ADR 0021), so a reader can tell a work block recorded in a
+   person's own account from one recorded in an eval account used for
+   nothing else. A work block recorded before goodall wrote the account
+   mode is `dedicated`, since every eval account was dedicated then, and
+   one whose record holds any other value (only a hand-edited file can)
+   is `null`.
 6. **Every value is checked again before anything is written.** Each
    listed column must hold a value from its list in
    `src/goodall/attribution/timeline_entries.py`, each id must be one the
-   export gave, and `end_state` must be on its list. One value off its list
-   refuses the whole export, and the failure names the column, never the
-   value. A note's or a mistake's `kind`, `actor` and `work_block` are
-   checked the same way; its `text` is a value that is not from a list,
-   and it has passed redaction, as a highlighted step's `record` has.
+   export gave, and `end_state` and `account_mode` must be on their
+   lists. One value off its list refuses the whole export, and the
+   failure names the column, never the value. A note's or a mistake's
+   `kind`, `actor` and `work_block` are checked the same way; its `text`
+   is a value that is not from a list, and it has passed redaction, as a
+   highlighted step's `record` has.
 
 ## What it cannot promise
 

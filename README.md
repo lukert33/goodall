@@ -14,7 +14,7 @@ incident investigators to crowdsource the gathering of real-world data
 about AI misalignment. Today it is an early prototype: a command-line
 program with a menu bar icon and pages it opens in your browser, installed
 from this repository. Goodall itself sends nothing off the Mac
-([Privacy](docs/overview.md#privacy) names the three cases where another
+([Privacy](docs/overview.md#privacy) names the four cases where another
 program does, on its behalf). A person makes an export on their own Mac and
 decides who receives it.
 

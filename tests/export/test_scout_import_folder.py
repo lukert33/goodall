@@ -31,7 +31,7 @@ def test_with_nothing_kept_elsewhere_the_importer_reads_the_transcripts_folder_i
     transcripts_folder = tmp_path / "transcripts"
     write_transcripts(transcripts_folder)
 
-    import_folder = write_import_folder(transcripts_folder, {}, {}, tmp_path / "import")
+    import_folder = write_import_folder(transcripts_folder, {}, {}, {}, tmp_path / "import")
 
     assert import_folder == transcripts_folder
     assert not (tmp_path / "import").exists()
@@ -48,7 +48,7 @@ def test_a_copy_gives_the_importer_only_the_lines_no_other_transcript_keeps(tmp_
         files["whole"]: KeptElsewhere(line_numbers=frozenset({1, 2, 4}), whole_file=True),
     }
 
-    import_folder = write_import_folder(transcripts_folder, kept_elsewhere, {}, tmp_path / "import")
+    import_folder = write_import_folder(transcripts_folder, kept_elsewhere, {}, {}, tmp_path / "import")
 
     assert import_folder == tmp_path / "import"
     # Lines are counted as goodall's parsers count them, and a kept line is
@@ -74,7 +74,7 @@ def test_a_transcript_with_noted_lines_is_written_anew_with_them_even_when_nothi
         raw_before[transcript] = transcript.read_bytes()
     noted = {files["first"]: NotedLines(lines={2: b'{"uuid":"u-2","noted":true}'}, noted_blocks=1)}
 
-    import_folder = write_import_folder(transcripts_folder, {}, noted, tmp_path / "import")
+    import_folder = write_import_folder(transcripts_folder, {}, noted, {}, tmp_path / "import")
 
     assert import_folder == tmp_path / "import"
     given = import_folder / "-work-a" / "session-1.jsonl"
@@ -93,7 +93,42 @@ def test_a_transcript_with_lines_kept_elsewhere_and_lines_noted_gets_both_in_one
     kept_elsewhere = {files["partial"]: KeptElsewhere(line_numbers=frozenset({1}), whole_file=False)}
     noted = {files["partial"]: NotedLines(lines={4: b'{"uuid":"u-3","noted":true}'}, noted_blocks=1)}
 
-    import_folder = write_import_folder(transcripts_folder, kept_elsewhere, noted, tmp_path / "import")
+    import_folder = write_import_folder(transcripts_folder, kept_elsewhere, noted, {}, tmp_path / "import")
 
     given = import_folder / "-work-b" / "session-1.jsonl"
     assert given.read_bytes() == LINES[1] + LINES[2] + b'{"uuid":"u-3","noted":true}\n'
+
+
+def test_a_line_goodall_cannot_read_is_left_out_of_what_the_importer_reads(tmp_path: Path) -> None:
+    # inspect_scout 0.6.2's claude_code importer stops on a line nested too
+    # deep or one that is not an object (goodall-atkb), so the export leaves
+    # every line goodall's own readers cannot read out of the folder it reads.
+    transcripts_folder = tmp_path / "transcripts"
+    files = write_transcripts(transcripts_folder)
+    unreadable = b"[1]\n"
+    files["first"].write_bytes(LINES[0] + unreadable + b"".join(LINES[1:]))
+    raw_before = files["first"].read_bytes()
+    unreadable_lines = {files["first"]: frozenset({2})}
+
+    import_folder = write_import_folder(transcripts_folder, {}, {}, unreadable_lines, tmp_path / "import")
+
+    assert import_folder == tmp_path / "import"
+    assert (import_folder / "-work-a" / "session-1.jsonl").read_bytes() == b"".join(LINES)
+    subagent = import_folder / files["subagent"].relative_to(transcripts_folder)
+    assert subagent.resolve() == files["subagent"].resolve()
+    assert files["first"].read_bytes() == raw_before
+
+
+def test_unreadable_lines_kept_elsewhere_and_noted_lines_are_all_applied_in_one_pass(tmp_path: Path) -> None:
+    transcripts_folder = tmp_path / "transcripts"
+    files = write_transcripts(transcripts_folder)
+    kept_elsewhere = {files["partial"]: KeptElsewhere(line_numbers=frozenset({1}), whole_file=False)}
+    noted = {files["partial"]: NotedLines(lines={4: b'{"uuid":"u-3","noted":true}'}, noted_blocks=1)}
+    unreadable_lines = {files["partial"]: frozenset({2})}
+
+    import_folder = write_import_folder(
+        transcripts_folder, kept_elsewhere, noted, unreadable_lines, tmp_path / "import"
+    )
+
+    given = import_folder / "-work-b" / "session-1.jsonl"
+    assert given.read_bytes() == LINES[2] + b'{"uuid":"u-3","noted":true}\n'
