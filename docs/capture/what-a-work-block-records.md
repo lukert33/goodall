@@ -49,12 +49,15 @@ only once the step that copies the memory index is built.
   part from before. This is the one way something from outside a work block
   reaches the record.
 - **The memory index is copied by a hook.** Claude Code loads a project's
-  `MEMORY.md` into a conversation by itself, and that leaves nothing in the
-  transcript. Goodall's hook for the start of a conversation, which runs
-  only while a work block is active, is where the copy is taken. A
-  conversation that began before the work block has its copy taken at its
-  first prompt inside it. A memory file the agent never opened was not seen
-  by it, and is not copied.
+  `MEMORY.md` into a conversation by itself, with no tool call. Its
+  transcript keeps the text it sent (see "What was looked at"), but that
+  text may be cut, and a transcript is copied only when the work block
+  ends. Goodall's hook for the start of a conversation, which runs only
+  while a work block is active, is where the copy is taken. A conversation
+  that began before the work block has its copy taken at its first prompt
+  inside it. When exactly to take the copy is goodall-fs9.52 ("Decide:
+  record the memory index at the moment Claude Code loads it"). A memory
+  file the agent never opened was not seen by it, and is not copied.
 
 ## What is built
 
@@ -63,7 +66,7 @@ only once the step that copies the memory index is built.
 | A conversation with a record inside the work block is copied whole, with its file-edit backups | Yes |
 | Claude Code's prompt history (`history.jsonl`) is not copied | Yes, since 2026-12-04 |
 | A project's `MEMORY.md` and `memory/` are not copied when a work block ends | Yes, since 2026-12-04 |
-| The memory index is copied when a conversation starts or continues in a work block | No (goodall-fs9.48). It waits for a test by hand of what Claude Code loads, and of where it keeps a project's memory |
+| The memory index is copied when a conversation starts or continues in a work block | No (goodall-fs9.48). When to take the copy is goodall-fs9.52 ("Decide: record the memory index at the moment Claude Code loads it"), and taking it is goodall-fs9.54 ("Copy the memory index from SessionStart and the prompt gate") |
 | The timeline marks each time memory was accessed | Partly, since timeline rules version 9: each `Read`, `Write` and `Edit` of a memory file is marked on its tool call and result (`docs/attribution/timeline.md`, Claude family rule 7, which lists what it cannot see). Showing what the memory held is goodall-7cs.2 ("Decide where the text an agent's memory held may be shown") |
 
 ActivityWatch, for an eval that includes it, is copied by work block too:
@@ -90,5 +93,29 @@ block runs ([record-schemas.md](record-schemas.md)).
 On 2026-12-04, in one account's own Claude config folder, counting only:
 of 24 conversations that used no tool on a memory file, 23 held none of
 the memory's text, while every read, write or edit of a memory file by a
-tool was in its conversation's transcript. That Claude Code loads the
-whole index and nothing else from memory has not been tested by hand.
+tool was in its conversation's transcript.
+
+On 2026-12-17, a test by hand with Claude Code 2.1.326 and throwaway
+projects (goodall-fs9.51) showed:
+
+- A new conversation gets `MEMORY.md` and nothing else from `memory/`: a
+  file the index links to stayed out. The index is cut at 200 lines or
+  25,000 bytes, at the end of a line, and a warning says how much was cut.
+- The transcript keeps the index as sent, cut the same way: an
+  `attachment` entry of type `instructions` whose file has type `AutoMem`,
+  and again in an `api-request-blob` entry. Version 2.1.274 wrote the
+  attachment too.
+- Claude Code reads the index when it launches, before its SessionStart
+  hooks run, and sends it with the first prompt. A change made after that
+  reaches the conversation at the next prompt as a note that the file
+  changed on disk, and the first copy stays in context.
+- A resumed conversation (`--resume`, `--continue`) gets a new copy only
+  when the file changed, marked as replacing the earlier one, which stays
+  in context. After `/compact` or `/clear`, the next prompt gets the index
+  as it stands then.
+- A conversation in a git worktree gets the main checkout's memory, while
+  its transcript goes in the worktree's own project folder.
+- The setting `autoMemoryDirectory` moves the memory folder, from
+  `--settings` and also from a trusted folder's `.claude/settings.json`.
+  The setting `autoMemoryEnabled: false`, or `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`,
+  turns it off, and no index is loaded.
