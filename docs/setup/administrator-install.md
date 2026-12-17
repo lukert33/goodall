@@ -330,6 +330,17 @@ after it ([setup-by-hand.md](setup-by-hand.md)). It is per account, not in
 LaunchAgent for it. `check_for_updates = false` in local settings turns the
 check off.
 
+**In an eval account the daily check most likely asks nothing yet.** This
+is read from the code and not yet tried on a Mac. Goodall finds the
+repository it came from in the clone it was installed from, which is in
+the administrator's home folder, and git run as the eval account refuses
+a clone another account owns. The check then asks nothing and keeps no
+answer, the menu bar shows no newer version, and after three days
+`goodall doctor` warns that goodall has never found out whether one
+exists. Until Beads issue goodall-50mu ("goodall update --check in the
+eval account cannot read the administrator's clone") is fixed, run
+`goodall update --check` from the administrator account instead.
+
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
 settings only: your display name, and your contributor id at

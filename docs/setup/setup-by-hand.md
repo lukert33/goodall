@@ -434,9 +434,14 @@ goodall onboard sets up", lists. Check it; change nothing.
       slept when it wakes. `goodall doctor` shows when it last found an
       answer, under **Updates**. To turn it off, add
       `check_for_updates = false` to `~/.config/goodall/local-settings.toml`:
-      the LaunchAgent stays, and asks nothing. A goodall installed with
+      the LaunchAgent stays, and asks nothing. While goodall cannot read
+      or parse that file, the check asks nothing either, in case the file
+      turns it off, and `goodall doctor` says why. A goodall installed with
       `uv tool install` alone, never set up with `goodall onboard`, has no
-      daily check; `goodall update --check` still works by hand.
+      daily check; `goodall update --check` still works by hand. In an
+      eval account made by the administrator install, the check most
+      likely asks nothing yet
+      ([administrator-install.md](administrator-install.md), goodall-50mu).
 - [ ] Spotlight leaves the log directory alone. Its name ends in `.noindex`
       (ADR 0019), and `goodall doctor` asks Spotlight, with `mdfind`,
       whether it can find anything inside it. **Not yet confirmed** that the
