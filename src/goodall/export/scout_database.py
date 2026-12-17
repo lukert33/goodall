@@ -139,7 +139,11 @@ async def build_database_async(
         with tempfile.TemporaryDirectory(prefix="goodall-scout-import-") as staging_parent:
             staging_folder = Path(staging_parent).resolve() / IMPORT_FOLDER_NAME
             import_folder = write_import_folder(
-                transcripts_folder, additions.kept_elsewhere, additions.given_words, staging_folder
+                transcripts_folder,
+                additions.kept_elsewhere,
+                additions.given_words,
+                additions.unreadable_lines,
+                staging_folder,
             )
             async for transcript in claude_code(path=str(import_folder)):
                 imported.append(transcript)

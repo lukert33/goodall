@@ -246,7 +246,11 @@ def everything_derived(tmp_path: Path) -> dict[str, Any]:
     assert build.built, build.problems
     additions = gather_additions(record_repo, log_directory, "goodall-pilot")
     import_folder = write_import_folder(
-        log_directory / "transcripts", additions.kept_elsewhere, additions.given_words, tmp_path / "import"
+        log_directory / "transcripts",
+        additions.kept_elsewhere,
+        additions.given_words,
+        additions.unreadable_lines,
+        tmp_path / "import",
     )
 
     derived = {

@@ -28,6 +28,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 from telemetry_account_details import ACCOUNT_DETAILS, write_telemetry_with_account_details
+from work_block_machine_facts import MACHINE_FACT_VALUES, give_work_blocks_machine_facts
 
 from antigravity_history import (
     CONVERSATION,
@@ -1423,3 +1424,63 @@ def test_the_readme_says_the_activity_covers_only_the_work_blocks_and_the_steps_
     assert "was not recorded" not in readme
     assert f"- metadata_export_rules_version: {METADATA_EXPORT_RULES_VERSION}" in (output / "README.md").read_text()
     assert METADATA_EXPORT_RULES_VERSION == "15"
+
+
+# ---------------------------------------------------------------------------
+# A work block's machine facts (Beads issue goodall-5rj.5)
+
+TIERS = ("metadata only", "with what the person entered", "with notes and mistakes")
+
+
+def tier_arguments(tier: str, folder: Path) -> list[str]:
+    """The arguments that ask `goodall export metadata` for the tier named, writing any file it needs in `folder`."""
+    if tier == "with notes and mistakes":
+        return ["--notes-and-mistakes"]
+    if tier == "with what the person entered":
+        incident = folder / "incident.toml"
+        incident.write_text('schema_version = 1\nclaim = "The agent did something made up."\n', encoding="utf-8")
+        return ["--incident", str(incident)]
+    return []
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_a_work_blocks_machine_facts_appear_nowhere_in_an_eval_export_at_any_tier(
+    eval_account: EvalAccount, tmp_path: Path, tier: str
+) -> None:
+    # The owner decided on 2026-11-17 that a work block's hostname never
+    # leaves before release. The record repo keeps it; no export may carry
+    # it, nor the record's other machine facts.
+    eval_with_a_note_and_a_mistake(eval_account)
+    assert give_work_blocks_machine_facts(eval_account.record_repo) == 1
+
+    run = run_goodall(
+        ["export", "metadata", "--json", *tier_arguments(tier, tmp_path)],
+        fake_runner(),
+        BLOCK_END + timedelta(minutes=1),
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    written = everything_written_in(eval_account.log_directory / "exports" / "metadata")
+    assert exported_timeline(eval_account.log_directory / "exports" / "metadata")["work_blocks"]
+    for value in MACHINE_FACT_VALUES:
+        assert value not in written
+        assert value not in run.standard_output + run.standard_error
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_a_work_blocks_machine_facts_appear_nowhere_in_a_preview_export_at_any_tier(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tier: str
+) -> None:
+    set_up_goodall_with_activity(history, monkeypatch)
+    assert give_work_blocks_machine_facts(history.home / "records") == 1
+    output = tmp_path / "export"
+
+    run = run_goodall(preview_arguments(output, "--activity", *tier_arguments(tier, tmp_path)), RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    written = everything_written_in(output)
+    # The work block was read: the activity export counts its time.
+    assert "work_blocks_only" in written
+    for value in MACHINE_FACT_VALUES:
+        assert value not in written
+        assert value not in run.standard_output + run.standard_error

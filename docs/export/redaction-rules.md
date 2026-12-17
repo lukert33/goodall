@@ -151,6 +151,10 @@ the export stops, writes nothing, and says to look in the term list.
   export (ADR 0031). The metadata export carries a note's and a marked
   mistake's words through these same rules, and only when the person asks
   for them (ADR 0047; `metadata-export.md`, "The tiers").
+- A work block's machine facts, its Mac's hostname among them, reach no
+  export, redacted or not, at any tier: they are left out before these
+  rules run, so no rule here has to find them (`scout-export.md` and
+  `metadata-export.md`).
 - The database's `goodall-export.json` holds
   `"redaction_policy_version": "0"`, beside `rules_versions`, and every
   transcript's metadata holds `goodall_redaction_policy_version`. An

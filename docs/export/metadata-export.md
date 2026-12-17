@@ -168,6 +168,14 @@ the timeline or an export drops those attributes at that point.
 `tests/export/test_export_metadata.py` fails if any of them reaches the
 export.
 
+A work block's machine facts are never exported: the Mac's hostname, and
+the macOS, goodall and Claude Code versions its record keeps. The export
+reads a work block's times and end state and nothing else of it.
+`test_a_work_blocks_machine_facts_appear_nowhere_in_an_eval_export_at_any_tier`
+and its `_in_a_preview_export_` twin, in
+`tests/export/test_export_metadata.py`, fail if any of them reaches an
+export of any tier.
+
 An export is never written inside Claude Code's own folder
 (`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this
 account has an eval, never in its log directory outside `exports/`. A
