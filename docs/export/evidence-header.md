@@ -231,11 +231,13 @@ its own: see "An export of history" below.
 
 1. **The person's words pass redaction.** Every text from the incident
    file passes redaction policy version 0 (`docs/export/redaction-rules.md`),
-   with the record repo's term list when there is an eval, before it is
-   shown or written, in every export, the unredacted Scout export
-   included. In a redacted Scout export they share its placeholders and
-   are counted in its replacements. A preview has no record repo, so no
-   term list.
+   with the record repo's term list, before it is shown or written, in
+   every export, the unredacted Scout export included. In a redacted
+   Scout export they share its placeholders and are counted in its
+   replacements. A preview has no eval, so its term list is the one in
+   the record repo this account's local settings name, when there is one.
+   A term list that is there and cannot be read as text stops the export
+   before anything is written (`term_list_unreadable`).
 2. **Nothing is guessed.** A part nobody gave and the record does not hold
    says "not recorded". "unknown" in the file is shown as "not recorded".
 3. **Times are in UTC** in an eval's export (an export of history differs: rule 9), to the minute, as the metadata export's are: a

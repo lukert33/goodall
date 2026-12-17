@@ -390,6 +390,12 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         return result
     terms: list[str] = []
     record_repo_or_none: Path | None = None
+    # Words leave only with an incident file (the person's own), the
+    # annotations or the records. Then they pass the person's term list,
+    # and one that is there and cannot be read stops the export, as
+    # `goodall export scout --redact` does: exporting without it would
+    # leave in the terms the person asked to have replaced.
+    words_leave = report is not None or request.notes_and_mistakes or request.highlighted_records
     if request.since is not None and request.until is not None and request.since > request.until:
         result.failures.append(range_backwards_failure(request.since, request.until))
         result.exit_code = exit_codes.USAGE_ERROR
@@ -408,6 +414,14 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         if isinstance(sessions_to_leave_out, Failure):
             return failed(result, sessions_to_leave_out)
         record_repo_or_none = record_repo_of_this_account()
+        if words_leave and record_repo_or_none is not None:
+            term_list = record_repo_or_none / TERM_LIST_FILE_NAME
+            try:
+                terms = read_term_list(term_list)
+            except (OSError, UnicodeDecodeError):
+                return failed(result, term_list_unreadable_failure(term_list))
+            result.term_list = term_list
+            result.term_list_found = term_list.exists()
         reading = read_preview(runner, clock, request, claude_family.claude_projects_folder(), sessions_to_leave_out)
     else:
         eval_reading = find_eval_for_work_blocks()
@@ -428,10 +442,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         try:
             terms = read_term_list(term_list)
         except (OSError, UnicodeDecodeError):
-            # Words leave only with an incident file, the annotations or the
-            # records: then exporting without the terms the person listed
-            # would leave in what they asked to have replaced.
-            if report is not None or request.notes_and_mistakes or request.highlighted_records:
+            if words_leave:
                 return failed(result, term_list_unreadable_failure(term_list))
             terms = []
         result.term_list = term_list
@@ -489,20 +500,6 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             gathered = notes_and_mistakes.gather(record_repo_or_none)
         if gathered.unreadable:
             result.warnings.append(notes_or_mistakes_left_out_warning(gathered.unreadable))
-    if (gathered.recorded or request.highlighted_records) and request.is_preview and record_repo_or_none is not None:
-        # A preview has no eval, so it reads no term list for the person's
-        # incident words. Notes and mistakes come from a record repo, whose
-        # term list is the person's own list of what to replace in them,
-        # and in the records of the highlighted steps. One that is there
-        # and cannot be read stops the export, as `goodall export scout
-        # --redact` does.
-        term_list = record_repo_or_none / TERM_LIST_FILE_NAME
-        try:
-            terms = read_term_list(term_list)
-        except (OSError, UnicodeDecodeError):
-            return failed(result, term_list_unreadable_failure(term_list))
-        result.term_list = term_list
-        result.term_list_found = term_list.exists()
     redactor = Redactor(terms)
     recorded_counts = (
         gathered.count_of(notes_and_mistakes.KIND_NOTE),
