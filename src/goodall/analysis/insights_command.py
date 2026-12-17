@@ -1,4 +1,4 @@
-"""`goodall insights`: give the agent that asked the redacted words of the sessions the person approves (ADR 0048).
+"""`goodall insights`: provide the agent that asked the approved, redacted transcripts (ADR 0048).
 
 Called by goodall.command_line.insights_command, which turns the flags into
 an InsightsRequest. An agent runs this from its own shell when a person asks
@@ -7,7 +7,7 @@ in those days, as `goodall report` does, opens its approval page, and only
 after Approve prints the words: the person's prompts and the agent's
 replies, each tool call named, redacted by the export's policy, cut to fit
 what the agent's app shows of a command's output. It keeps a record of
-which sessions it gave (goodall.export.sessions_given) and nothing else.
+which sessions it provided (goodall.export.sessions_given) and nothing else.
 
 The order is the analysis seat's default for the owner (goodall-4ev6.12):
 
@@ -412,8 +412,8 @@ def show_stop(terminal: Terminal, request: InsightsRequest, stop: Stop) -> None:
 def log_directory_missing_failure(log_directory: Path) -> Failure:
     return Failure(
         kind="insights_log_directory_missing",
-        what_happened=f"The log directory, {log_directory}, is not there, so no words were given.",
-        why="Goodall keeps its list of which sessions' words it gave in the log directory.",
+        what_happened=f"The log directory, {log_directory}, is not there, so no transcript was provided.",
+        why="Goodall keeps its list of which sessions' transcripts it provided in the log directory.",
         what_to_do_next="Connect the drive that holds it, or check it with goodall doctor, then ask again.",
     )
 
@@ -421,7 +421,7 @@ def log_directory_missing_failure(log_directory: Path) -> Failure:
 def nothing_fits_failure() -> Failure:
     return Failure(
         kind="insights_nothing_fits",
-        what_happened="Nothing fit in what goodall gives at once, so no words were given.",
+        what_happened="Nothing fit in what goodall provides at once, so no transcript was provided.",
         why="The notes on what was left out alone were larger than the limit.",
         what_to_do_next="Run goodall insights again for fewer days.",
     )
@@ -430,7 +430,7 @@ def nothing_fits_failure() -> Failure:
 def days_missing_failure() -> Failure:
     return Failure(
         kind="insights_days_missing",
-        what_happened="No words were given, and no page was opened.",
+        what_happened="No transcript was provided, and no page was opened.",
         why="goodall insights needs both the first day and the last day, since its page names them.",
         what_to_do_next=(
             "Run it again with --since and --until, each a day as YYYY-MM-DD, such as "
@@ -442,10 +442,10 @@ def days_missing_failure() -> Failure:
 def no_eval_failure() -> Failure:
     return Failure(
         kind="insights_no_eval",
-        what_happened="No words were given, and no page was opened.",
+        what_happened="No transcript was provided, and no page was opened.",
         why=(
-            "Goodall is not set up on this macOS user account. It keeps its list of which sessions' words it gave "
-            "in an eval's log directory, and there is none."
+            "Goodall is not set up on this macOS user account. It keeps its list of which sessions' transcripts it "
+            "provided in an eval's log directory, and there is none."
         ),
         what_to_do_next="Set goodall up with goodall onboard, then ask again.",
     )
@@ -454,8 +454,8 @@ def no_eval_failure() -> Failure:
 def work_block_running_failure() -> Failure:
     return Failure(
         kind="insights_work_block_running",
-        what_happened="No words were given, and no page was opened, because a work block is running.",
-        why="Goodall gives no words while it is recording a work block.",
+        what_happened="No transcript was provided, and no page was opened, because a work block is running.",
+        why="Goodall provides no transcript while it is recording a work block.",
         what_to_do_next="Pause or end the work block with goodall pause or goodall stop, then ask again.",
     )
 
@@ -463,8 +463,8 @@ def work_block_running_failure() -> Failure:
 def work_block_started_failure() -> Failure:
     return Failure(
         kind="insights_work_block_started",
-        what_happened="No words were given, because a work block started while goodall's page was waiting.",
-        why="Goodall gives no words while it is recording a work block.",
+        what_happened="No transcript was provided, because a work block started while goodall's page was waiting.",
+        why="Goodall provides no transcript while it is recording a work block.",
         what_to_do_next="Pause or end the work block with goodall pause or goodall stop, then ask again.",
     )
 
@@ -472,7 +472,7 @@ def work_block_started_failure() -> Failure:
 def sandboxed_failure(problem: str) -> Failure:
     return Failure(
         kind="insights_sandboxed",
-        what_happened=f"Goodall {problem}, so no words were given and no page was opened.",
+        what_happened=f"Goodall {problem}, so no transcript was provided and no page was opened.",
         why=(
             "Goodall must read each agent app's folder and Downloads, and write in its log directory. An agent "
             "app's sandbox prevents that."
@@ -485,11 +485,14 @@ def nothing_found_failure(first_day: date, last_day: date) -> Failure:
     return Failure(
         kind="insights_nothing_found",
         what_happened=(
-            f"No session in a project has words from {first_day.isoformat()} to {last_day.isoformat()}, so no "
-            "words were given."
+            f"No agent app transcript from a project could be found on this Mac from {first_day.isoformat()} to "
+            f"{last_day.isoformat()}, so none was provided."
         ),
-        why="Goodall gives only the words of sessions in those days.",
-        what_to_do_next="To read other days, run goodall insights again with a different --since and --until.",
+        why="Goodall provides only transcripts from those days that are on this Mac.",
+        what_to_do_next=(
+            "A session that ran in the cloud may have its transcript only on the provider's servers. To read other "
+            "days, run goodall insights again with a different --since and --until."
+        ),
     )
 
 
@@ -497,7 +500,7 @@ def only_antigravity_failure() -> Failure:
     return Failure(
         kind="insights_only_antigravity",
         what_happened=(
-            "Only Antigravity conversations are in these days, so no words were given and no page was opened."
+            "Only Antigravity conversations are in these days, so no transcript was provided and no page was opened."
         ),
         why=(
             "Antigravity does not record which project a conversation belongs to, and goodall's page needs a "
@@ -512,8 +515,8 @@ def only_antigravity_failure() -> Failure:
 def cancelled_failure() -> Failure:
     return Failure(
         kind="insights_cancelled",
-        what_happened="The person pressed Cancel on goodall's page, so no words were given.",
-        why="Goodall gives words only after the person approves.",
+        what_happened="The person pressed Cancel on goodall's page, so no transcript was provided.",
+        why="Goodall provides a transcript only after the person approves.",
         what_to_do_next="To share other days, run goodall insights again with a different --since and --until.",
     )
 
@@ -521,8 +524,8 @@ def cancelled_failure() -> Failure:
 def stopped_failure() -> Failure:
     return Failure(
         kind="insights_stopped",
-        what_happened="No words were given, because waiting for goodall's page was stopped with Control-C.",
-        why="Goodall gives words only after the person approves on its page.",
+        what_happened="No transcript was provided, because waiting for goodall's page was stopped with Control-C.",
+        why="Goodall provides a transcript only after the person approves on its page.",
         what_to_do_next="To share these days, run goodall insights again, and answer on the page it opens.",
     )
 
@@ -530,8 +533,10 @@ def stopped_failure() -> Failure:
 def no_answer_failure(wait_minutes: int) -> Failure:
     return Failure(
         kind="insights_no_answer",
-        what_happened=f"No answer came from goodall's page within {wait_minutes} minutes, so no words were given.",
-        why="Goodall gives words only after the person approves on its page.",
+        what_happened=(
+            f"No answer came from goodall's page within {wait_minutes} minutes, so no transcript was provided."
+        ),
+        why="Goodall provides a transcript only after the person approves on its page.",
         what_to_do_next="Run goodall insights again, and answer on the page it opens.",
     )
 
@@ -539,8 +544,11 @@ def no_answer_failure(wait_minutes: int) -> Failure:
 def page_not_opened_failure() -> Failure:
     return Failure(
         kind="insights_page_not_opened",
-        what_happened="Goodall could not open its approval page in the browser, so no words were given.",
-        why="Goodall gives words only after the person approves on its page. An agent app's sandbox stops it opening.",
+        what_happened="Goodall could not open its approval page in the browser, so no transcript was provided.",
+        why=(
+            "Goodall provides a transcript only after the person approves on its page. An agent app's sandbox stops "
+            "it opening."
+        ),
         what_to_do_next="Run goodall insights again outside the agent app's sandbox.",
     )
 
@@ -548,8 +556,8 @@ def page_not_opened_failure() -> Failure:
 def term_list_unreadable_failure(term_list: Path) -> Failure:
     return Failure(
         kind="insights_term_list_unreadable",
-        what_happened=f"Goodall could not read the term list, {term_list}, as text, so no words were given.",
-        why="Giving words without it would leave in the terms listed there to be replaced.",
+        what_happened=f"Goodall could not read the term list, {term_list}, as text, so no transcript was provided.",
+        why="Providing a transcript without it would leave in the terms listed there to be replaced.",
         what_to_do_next=(
             "Save the file as plain text (UTF-8) with one term per line, and make sure this macOS user account "
             "can read it. Then run goodall insights again."
@@ -561,9 +569,12 @@ def record_not_written_failure(record_file: Path, error: OSError) -> Failure:
     return Failure(
         kind="insights_record_not_written",
         what_happened=(
-            f"Goodall could not add to its list of sessions given, {record_file} ({type(error).__name__}), so no "
-            "words were given."
+            f"Goodall could not add to its list of transcripts provided, {record_file} ({type(error).__name__}), so no "
+            "transcript was provided."
         ),
-        why="Goodall keeps that list so that a later export leaves those words out, and gives nothing it cannot list.",
+        why=(
+            "Goodall keeps that list so that a later export leaves those transcripts' words out, and provides "
+            "nothing it cannot list."
+        ),
         what_to_do_next="Check that the log directory is there and this account can write in it, then ask again.",
     )

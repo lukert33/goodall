@@ -252,3 +252,11 @@ def test_tool_names_pass_through_redaction_too() -> None:
 
 def test_a_lone_surrogate_is_measured_and_printed_without_an_error() -> None:
     assert size_of("a\ud800b", Limit(10, UTF8_BYTES)) == 3
+
+
+def test_the_text_header_says_transcript_of_one_session_and_transcripts_of_more() -> None:
+    one = text_of(empty_words([session("only", 1)]))
+    two = text_of(empty_words([session("first", 1), session("second", 2)]))
+
+    assert one.startswith("Transcript of 1 session from 2026-12-01 to 2026-12-07")
+    assert two.startswith("Transcripts of 2 sessions from 2026-12-01 to 2026-12-07")

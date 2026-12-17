@@ -150,6 +150,9 @@ def test_approved_words_are_given_with_tool_calls_named_and_their_input_and_outp
     assert REPLY_ON_NOVEMBER_30 in output
     assert LIBRARY_PROMPT in output
     assert "Tool call" in output and "Edit" in output
+    assert "which the person approved on goodall's page" in output
+    assert output.startswith("Transcripts of ")
+    assert "ran over these transcripts first" in output
     for tool_text in TOOL_TEXTS:
         assert tool_text not in output
     assert len(person.requests) == 1
@@ -295,6 +298,7 @@ def test_an_unnamed_agent_gets_at_most_eight_thousand_bytes_and_is_told_what_was
     assert exit_code == exit_codes.SUCCESS
     assert len(output.encode("utf-8")) <= 8000
     assert "Cut to fit" in output
+    assert "so it provided the newest turns and left out older ones" in output
     assert "ask again for fewer days" in output
 
 
@@ -482,7 +486,7 @@ def test_control_c_on_the_page_says_it_was_stopped_and_nothing_was_given(
     exit_code, _, output = run_insights(WHOLE_HISTORY)
 
     assert "stopped" in output
-    assert "No words were given" in output
+    assert "No transcript was provided" in " ".join(output.split())
     assert "minutes" not in output
     assert exit_code == exit_codes.SUCCESS
     assert given_record(log_directory) == []
@@ -494,7 +498,13 @@ def test_no_session_in_the_days_opens_no_page_and_is_not_an_error(
     exit_code, output, _ = run_insights(["--since", "2027-01-01", "--until", "2027-01-31"])
 
     assert exit_code == exit_codes.SUCCESS
-    assert "No session" in output
+    one_line = " ".join(output.split())
+    assert "No session" not in one_line
+    assert "No agent app transcript from a project could be found on this Mac from 2027-01-01 to 2027-01-31" in one_line
+    assert "so none was provided." in one_line
+    assert "may have its transcript only on the provider's servers" in one_line
+    assert "run goodall insights again with a different --since and --until" in one_line
+    assert "words" not in one_line
     assert person.requests == []
 
 

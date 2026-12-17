@@ -36,15 +36,16 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
     insights = commands.add_parser(
         "insights",
         help=(
-            "Give the agent that runs it your redacted prompts and its replies for a range of days, after you "
-            "approve on a goodall page."
+            "Provide the agent that runs it with your redacted transcripts for a range of days, after you approve on "
+            "a goodall page."
         ),
         description=(
-            "Give the agent that runs this command the words of your Claude Code, Codex and Antigravity sessions "
-            "from --since to --until: your prompts and the agent's replies, each tool call named and its input "
-            "and output left out, redacted by goodall's export redaction policy. Goodall first opens a page where "
-            "you approve or cancel, and gives nothing without Approve. It keeps a list of which sessions it gave "
-            "in the log directory, and needs an eval set up (docs/analysis/insights-command.md)."
+            "Provide the agent that runs this command with transcripts of your Claude Code, Codex and Antigravity "
+            "sessions from --since to --until: your prompts and the agent's replies, each tool call named and its "
+            "input and output left out, redacted by goodall's export redaction policy. Goodall first opens a page "
+            "where you approve or cancel, and provides nothing without Approve. It keeps a list of which "
+            "transcripts it provided in the log directory, and needs an eval set up "
+            "(docs/analysis/insights-command.md)."
         ),
     )
     add_history_selection_arguments(insights)

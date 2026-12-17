@@ -1,7 +1,7 @@
 # goodall insights
 
-`goodall insights --since <day> --until <day>` gives the agent that runs it
-the words of the person's agent sessions for those days, after the person
+`goodall insights --since <day> --until <day>` provides the agent that runs it
+with transcripts of the person's agent sessions for those days, after the person
 approves on a goodall page. ADR 0048 is the decision; this page says what
 the command does. The code is `src/goodall/analysis/insights_command.py`,
 with `insights_words.py` (what is given, the cut, the JSON) and
@@ -13,7 +13,8 @@ model.
 
 ## What it checks first
 
-Each of these ends the command before any page opens, with nothing given:
+Each of these ends the command before any page opens, with no
+transcript provided:
 
 1. Both `--since` and `--until` are needed (exit 2), since the page names
    the days.
@@ -65,7 +66,10 @@ each tool call named and its input and output left out. A session that
 crosses the edge of the range gives only its part inside it. Which turns
 are prompts and replies is decided by the session words rules
 (`docs/attribution/session-words-rules.md`). The session that asked is
-always left out.
+always left out. When no session in a project is found on this Mac for the
+days (exit 0, no page), the command says no agent app transcript could be
+found, and that a session that ran in the cloud may have its transcript only
+on the provider's servers.
 
 The export's redaction policy (`docs/export/redaction-rules.md`) runs over
 every prompt, every reply, every tool name and every project folder, with
@@ -119,8 +123,9 @@ agent runs it.
 
 ## The text
 
-Plain text, in this order: three lines saying what the words are and that
-they were redacted; for each session a heading
+Plain text, in this order: three lines saying what the transcripts are and
+that they were redacted (`Transcripts of 3 sessions from ... to ...`, or
+`Transcript of 1 session`); for each session a heading
 (`## Claude Code session <id>, in ~/work/garden`) and its turns, each a
 line `### Prompt, 2026-12-01 09:01` (or `Reply`) followed by its words, or
 `### Tool call, 2026-12-01 09:02: Edit`; then `## Cut to fit` when
@@ -132,7 +137,7 @@ may belong to a project the person unticked.
 
 ## The JSON
 
-With `--json`, one document. When words are given:
+With `--json`, one document. When transcripts are provided:
 
 ```json
 {
@@ -172,7 +177,7 @@ With `--json`, one document. When words are given:
 - `problems` may be shorter than all the problems met when listing every
   one would not fit; `problems_not_shown` says how many were left out.
 
-When nothing is given, the document is
+When no transcript is provided, the document is
 `{"insights_version": 1, "outcome": ..., "failures": [...]}`, with
 `outcome` one of `usage_error`, `refused`, `nothing_found`, `cancelled`,
 `stopped` or `no_answer`, and each failure in the shape every goodall failure has.

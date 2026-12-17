@@ -1,4 +1,4 @@
-"""What goodall insights gives an agent: the chosen days' turns, redacted, newest first, cut to fit a limit.
+"""What goodall insights provides an agent: the chosen days' turns, redacted, newest first, cut to fit a limit.
 
 Called by goodall.analysis.insights_command once the person has approved
 the request on the page. The command reads each session's words
@@ -149,7 +149,7 @@ class Cut:
 
 @dataclass
 class InsightsWords:
-    """Everything goodall insights gives for one approved request, before or after the cut."""
+    """Everything goodall insights provides for one approved request, before or after the cut."""
 
     first_day: date
     last_day: date
@@ -360,12 +360,13 @@ def fits(text: str, limit: Limit) -> bool:
 
 def text_of(words: InsightsWords) -> str:
     """The words as plain text, for the agent that asked: a header, each session, then what was left out."""
+    noun = "Transcript" if len(words.sessions) == 1 else "Transcripts"
     lines = [
-        f"Words of {count_of(len(words.sessions), 'session')} from {words.first_day.isoformat()} to "
+        f"{noun} of {count_of(len(words.sessions), 'session')} from {words.first_day.isoformat()} to "
         f"{words.last_day.isoformat()}, which the person approved on goodall's page.",
         "Each prompt is the person's and each reply is the agent's. Each tool call is named, and its input and "
         "output are left out.",
-        f"Goodall's export redaction policy, version {REDACTION_POLICY_VERSION}, ran over these words first: a "
+        f"Goodall's export redaction policy, version {REDACTION_POLICY_VERSION}, ran over these transcripts first: a "
         "word in square brackets, such as [EMAIL_1], stands for what it replaced.",
     ]
     for session in words.sessions:
@@ -410,13 +411,13 @@ def cut_lines(cut: Cut | None) -> list[str]:
         return []
     lines = ["", "## Cut to fit"]
     lines.append(
-        f"Goodall gives at most {cut.limit.size:,} {cut.limit.unit} at a time, so it gave the newest words and "
-        "left out older ones."
+        f"Goodall provides at most {cut.limit.size:,} {cut.limit.unit} at a time, so it provided the newest turns "
+        "and left out older ones."
     )
     if cut.cut_inside is not None:
         lines.append(
             f"Session {cut.cut_inside.session_id} alone was larger than that, so only its newest turns were "
-            f"given. Older turns left out: {cut.cut_inside.turns_left_out}."
+            f"provided. Older turns left out: {cut.cut_inside.turns_left_out}."
         )
         if cut.cut_inside.turn_cut_short:
             lines.append(f"Its newest turn alone was larger still, so it ends at {TURN_CUT_MARK}.")
