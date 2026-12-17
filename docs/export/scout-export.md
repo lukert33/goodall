@@ -1,4 +1,4 @@
-# The Scout export, version 8
+# The Scout export, version 9
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,7 +8,9 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
-Version 8 leaves a transcript line goodall cannot read out of what Scout's
+Version 9 leaves a work block's machine facts out of its event: the
+Mac's hostname and its macOS, goodall and Claude Code versions (see
+"Not exported yet" below). Version 8 leaves a transcript line goodall cannot read out of what Scout's
 importer reads, so that one such line no longer stops the export (see "A
 line goodall cannot read" below). An export that version 7 finished is
 the same under version 8.
@@ -241,7 +243,7 @@ metadata, and an id that stays the same from one export to the next.
 | Answer to the agent's question tool (`question_answer`) | `InputEvent`, outcome `accepted` | `input` and `input_ansi` are the answers, one per line. |
 | Interruption | `InterruptEvent`, source `user_cancel` | Inspect has no value for a person pressing Escape; `user_cancel` is the nearest. |
 | Every other human action, including `blocked_prompt` (refused by the prompt gate) | `InfoEvent`, source `goodall.human_action` | `data` holds the action's fields, as in human-action-rules.md; a prompt whose words were given to an agent has the note in place of them (see "Words given to an agent"). |
-| Work block | `InfoEvent`, source `goodall.work_block` | At its start; `data.effective_workstream` applies any work block fix. Label `harness`. |
+| Work block | `InfoEvent`, source `goodall.work_block` | At its start; `data.effective_workstream` applies any work block fix. `data` holds the record's fields but not its `machine` facts. Label `harness`. |
 | Note | `InfoEvent`, source `goodall.note` | At `occurred_at`, the moment it is about. `data` holds the note's fields but not its prose: there is no `body` key, and `goodall_note_prose` in the metadata is `"left_out"` (ADR 0031). Not tied to a Claude session, and not an approval event: it names no tool call. Label `human`. |
 
 A journal entry or an intervention written before notes existed is exported
@@ -371,6 +373,17 @@ carries telemetry into the timeline, a layer or this export drops those
 attributes at that point.
 `test_telemetrys_account_details_appear_nowhere_in_the_export` in
 `tests/export/test_export_scout.py` fails if any of them reaches the
+database.
+
+A work block's machine facts are never exported. Its record keeps the
+Mac's hostname, macOS version, goodall's version and Claude Code's version
+(`docs/capture/record-schemas.md`); the owner decided on 2026-11-17 that
+the hostname does not leave the Mac before release, and the other three go
+with it. The work block's event has no `machine` key in its `data`, in
+either database. Claude Code's version can still appear in a transcript,
+because Claude Code writes it on each line, which Scout's importer reads.
+`test_a_work_blocks_machine_facts_appear_nowhere_in_the_export_redacted_or_not`
+in `tests/export/test_export_scout.py` fails if any of them reaches either
 database.
 
 Agent briefings (`agent-briefings/` in the record repo,

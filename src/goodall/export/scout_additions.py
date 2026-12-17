@@ -117,7 +117,7 @@ from goodall.export.sessions_given import SessionGiven
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "8"
+EXPORT_RULES_VERSION = "9"
 
 # What `goodall_note_prose` says on every note's event: its prose is not in
 # the export (ADR 0031). A redaction policy may later add other values.
@@ -766,8 +766,15 @@ def place_of(action: HumanAction, log_directory: Path) -> ActionPlace:
 
 
 def event_for_work_block(work_block: records.WorkBlockRecord, workstream: str) -> AddedEvent:
-    """Describe a work block record as an info event at its start. goodall wrote it, so its label is harness."""
+    """Describe a work block record as an info event at its start. goodall wrote it, so its label is harness.
+
+    The record's machine facts are left out: the owner decided on
+    2026-11-17 that a work block's hostname never leaves the Mac before
+    release, and the Mac's macOS, goodall and Claude Code versions go with
+    it, since no analysis needs them from here (export rules version 9).
+    """
     data = plain_fields(work_block)
+    del data["machine"]
     data["effective_workstream"] = workstream
     return AddedEvent(
         event_type="info",
