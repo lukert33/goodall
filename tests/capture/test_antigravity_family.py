@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from goodall.capture import antigravity_family
-from goodall.capture.source_applications import AgentSession
+from goodall.capture.source_applications import AgentSession, reading_each_record_file_once
 
 CONVERSATION = "4a3e57b5-f0cd-4f57-a7d7-6aec01ccd812"
 OTHER_CONVERSATION = "b4eaea45-9fd4-4fb5-b30f-de0389b95392"
@@ -141,6 +141,87 @@ def test_a_step_in_a_chunk_of_the_transcript_counts_when_the_whole_transcript_is
     write_file(logs / "chunks" / "transcript_full" / "00000003.jsonl", step_line(STARTED_AT + timedelta(minutes=1)))
 
     assert antigravity_family.has_record_inside(agent_session(gemini_folder, "antigravity-cli"), STARTED_AT, ENDED_AT)
+
+
+def step_line_with_accent(moment: datetime) -> bytes:
+    """A step whose content holds a two-byte UTF-8 character, written as Antigravity writes it, not escaped."""
+    step = {"step_index": 0, "content": "Café", "created_at": moment.strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return json.dumps(step, ensure_ascii=False).encode("utf-8") + b"\n"
+
+
+def write_chunks(logs: Path, pieces: list[bytes], last_written_at: datetime = ENDED_AT) -> None:
+    """Write `pieces` as Antigravity's chunk files, named with eight digits in order."""
+    for number, piece in enumerate(pieces):
+        write_file(logs / "chunks" / "transcript_full" / f"{number:08d}.jsonl", piece, last_written_at)
+
+
+def test_a_step_cut_across_two_chunks_inside_a_character_counts(gemini_folder: Path) -> None:
+    logs = logs_folder(gemini_folder, "antigravity-cli", CONVERSATION)
+    line = step_line_with_accent(STARTED_AT + timedelta(minutes=1))
+    # Antigravity cuts its chunks at a fixed size, so a cut can fall
+    # between the two bytes of "é".
+    cut = line.index("é".encode()) + 1
+    write_chunks(logs, [line[:cut], line[cut:]])
+
+    assert antigravity_family.has_record_inside(agent_session(gemini_folder, "antigravity-cli"), STARTED_AT, ENDED_AT)
+
+
+def test_a_step_cut_across_chunks_counts_when_each_file_is_read_once(gemini_folder: Path) -> None:
+    logs = logs_folder(gemini_folder, "antigravity-cli", CONVERSATION)
+    line = step_line(STARTED_AT + timedelta(minutes=1))
+    write_chunks(logs, [line[:10], line[10:30], line[30:]])
+    session = agent_session(gemini_folder, "antigravity-cli")
+
+    with reading_each_record_file_once():
+        assert antigravity_family.has_record_inside(session, STARTED_AT, ENDED_AT)
+        assert not antigravity_family.has_record_inside(
+            session, ENDED_AT + timedelta(hours=1), NOW + timedelta(hours=2)
+        )
+
+
+def test_chunks_read_once_are_read_again_when_the_last_one_grows(gemini_folder: Path) -> None:
+    logs = logs_folder(gemini_folder, "antigravity-cli", CONVERSATION)
+    line = step_line(STARTED_AT + timedelta(minutes=1))
+    last_chunk = logs / "chunks" / "transcript_full" / "00000001.jsonl"
+    write_chunks(logs, [line[:20], line[20:30]])
+    session = agent_session(gemini_folder, "antigravity-cli")
+
+    with reading_each_record_file_once():
+        assert not antigravity_family.has_record_inside(session, STARTED_AT, ENDED_AT)
+        write_file(last_chunk, line[20:], NOW)
+        assert antigravity_family.has_record_inside(session, STARTED_AT, ENDED_AT)
+
+
+def test_a_half_written_last_chunk_is_not_a_step(gemini_folder: Path) -> None:
+    logs = logs_folder(gemini_folder, "antigravity-cli", CONVERSATION)
+    # The last chunk ends without a newline: copied mid-write, its tail is
+    # not a whole step, even if what is there would read as one.
+    whole_step = step_line(STARTED_AT - timedelta(hours=1))
+    unfinished_step = step_line(STARTED_AT + timedelta(minutes=1)).rstrip(b"\n")
+    write_chunks(logs, [whole_step, unfinished_step])
+
+    assert not antigravity_family.has_record_inside(
+        agent_session(gemini_folder, "antigravity-cli"), STARTED_AT, ENDED_AT
+    )
+
+
+def test_chunks_are_read_together_when_any_one_changed_inside_the_work_block(gemini_folder: Path) -> None:
+    logs = logs_folder(gemini_folder, "antigravity-cli", CONVERSATION)
+    line = step_line(STARTED_AT + timedelta(minutes=1))
+    write_chunks(logs, [line[:20]], last_written_at=STARTED_AT - timedelta(minutes=1))
+    write_file(logs / "chunks" / "transcript_full" / "00000001.jsonl", line[20:], ENDED_AT)
+
+    assert antigravity_family.has_record_inside(agent_session(gemini_folder, "antigravity-cli"), STARTED_AT, ENDED_AT)
+
+
+def test_chunks_all_last_changed_before_the_work_block_are_not_opened(gemini_folder: Path) -> None:
+    logs = logs_folder(gemini_folder, "antigravity-cli", CONVERSATION)
+    line = step_line(STARTED_AT + timedelta(minutes=1))
+    write_chunks(logs, [line[:20], line[20:]], last_written_at=STARTED_AT - timedelta(minutes=1))
+
+    assert not antigravity_family.has_record_inside(
+        agent_session(gemini_folder, "antigravity-cli"), STARTED_AT, ENDED_AT
+    )
 
 
 def test_a_transcript_last_changed_before_the_work_block_is_not_opened(gemini_folder: Path) -> None:

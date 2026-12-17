@@ -31,6 +31,8 @@ from antigravity_history import (
     CONVERSATION,
     MADE_UP_CONTENT,
     OTHER_CONVERSATION,
+    step_bytes,
+    write_antigravity_chunks,
     write_antigravity_conversation,
 )
 from claude_code_history import (
@@ -1554,6 +1556,27 @@ def test_an_antigravity_conversation_with_its_steps_in_chunks_alone_is_listed(hi
     document = backfill_json([])
 
     assert document["antigravity"]["found"]["conversation_count"] == 1
+
+
+def test_an_antigravity_step_cut_across_two_chunks_inside_a_character_is_listed(history: SyntheticHistory) -> None:
+    moment = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    step = step_bytes(moment)
+    cut = step.index("é".encode()) + 1
+    write_antigravity_chunks(history.home, [step[:cut], step[cut:]], moment)
+
+    document = backfill_json([])
+
+    assert document["antigravity"]["found"]["conversation_count"] == 1
+    assert document["antigravity"]["active_days"] == ["2026-12-01"]
+
+
+def test_a_half_written_last_antigravity_chunk_is_not_a_step(history: SyntheticHistory) -> None:
+    moment = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    write_antigravity_chunks(history.home, [step_bytes(moment).rstrip(b"\n")], moment)
+
+    document = backfill_json([])
+
+    assert document["antigravity"]["found"]["conversation_count"] == 0
 
 
 def test_dry_run_never_prints_what_an_antigravity_step_holds_nor_its_conversation_id(

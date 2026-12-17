@@ -32,6 +32,10 @@ work block is here (file_has_record_inside), with the key passed in. A
 family whose files are compressed passes the way to open one as well
 (goodall.capture.codex_family).
 
+An app family may keep one record in several files cut at a fixed size,
+so a line may begin in one file and end in the next (Antigravity's chunks).
+joined_files_have_record_inside reads such files as one stream.
+
 A command that asks about many work blocks at once (`goodall logs`,
 `goodall delete`) wraps its matching in reading_each_record_file_once, so
 each record file is read once for the whole run rather than once per work
@@ -204,10 +208,14 @@ OpenLines = Callable[[Path], contextlib.AbstractContextManager[Iterable[bytes]]]
 # file is opened.
 RecordFileKey = tuple[Path, int, int, int, int, Callable[[bytes], datetime | None], OpenLines]
 
+# Files read as one stream (joined_files_have_record_inside) are the same
+# stream for as long as each file is the same file, in the same order.
+JoinedRecordFilesKey = tuple[tuple[tuple[Path, int, int, int, int], ...], Callable[[bytes], datetime | None]]
+
 # The record times read so far in this run, or None outside
 # reading_each_record_file_once, where every question reads the file again.
-RECORD_TIMES_READ: contextvars.ContextVar[dict[RecordFileKey, RecordTimes] | None] = contextvars.ContextVar(
-    "record_times_read", default=None
+RECORD_TIMES_READ: contextvars.ContextVar[dict[RecordFileKey | JoinedRecordFilesKey, RecordTimes] | None] = (
+    contextvars.ContextVar("record_times_read", default=None)
 )
 
 
@@ -285,6 +293,92 @@ def file_has_record_inside(
         record_times = read_record_times(record_file, record_time, open_lines)
         record_times_read[key] = record_times
     return record_times.has_time_inside(started_at, ended_at)
+
+
+def joined_files_have_record_inside(
+    record_files: list[Path],
+    started_at: datetime,
+    ended_at: datetime,
+    record_time: Callable[[bytes], datetime | None],
+) -> bool:
+    """As file_has_record_inside, for files that hold one record cut into pieces, read in the order given.
+
+    An application that cuts its record at a fixed size can end a file in
+    the middle of a line, or of a character, so the files are joined into
+    one stream of bytes and only then split into lines (read_joined_lines).
+    A file that is missing or not a regular file is left out of the stream.
+
+    The modification-time check is made for the files together: when any
+    one was changed at or after the start of the work block, all are read,
+    since a record inside the work block may begin in an earlier piece.
+    When none was, none is opened. Inside reading_each_record_file_once
+    the joined stream's times are kept, under the identity of every file
+    in it, and read again when any one changes. Raises OSError when a file
+    is there but cannot be read.
+    """
+    present_files: list[Path] = []
+    file_keys: list[tuple[Path, int, int, int, int]] = []
+    any_changed_since_start = False
+    for record_file in record_files:
+        file_status = status_or_none(record_file)
+        if file_status is None or not stat.S_ISREG(file_status.st_mode):
+            continue
+        present_files.append(record_file)
+        file_keys.append(
+            (record_file, file_status.st_dev, file_status.st_ino, file_status.st_mtime_ns, file_status.st_size)
+        )
+        if file_status.st_mtime >= started_at.timestamp():
+            any_changed_since_start = True
+    if not any_changed_since_start:
+        return False
+    record_times_read = RECORD_TIMES_READ.get()
+    if record_times_read is None:
+        for line in read_joined_lines(present_files):
+            moment = record_time(line)
+            if moment is not None and is_inside_work_block(moment, started_at, ended_at):
+                return True
+        return False
+    key = (tuple(file_keys), record_time)
+    record_times = record_times_read.get(key)
+    if record_times is None:
+        times: list[datetime] = []
+        error: OSError | None = None
+        try:
+            for line in read_joined_lines(present_files):
+                moment = record_time(line)
+                if moment is not None:
+                    times.append(moment)
+        except OSError as reading_error:
+            error = reading_error
+        times.sort()
+        record_times = RecordTimes(times, error)
+        record_times_read[key] = record_times
+    return record_times.has_time_inside(started_at, ended_at)
+
+
+def read_joined_lines(record_files: list[Path]) -> Iterator[bytes]:
+    """The whole lines of files joined end to end in the order given, as bytes, each ending in a newline.
+
+    The bytes are joined before they are split, so a line cut across two
+    files, even inside a character, comes out whole. What follows the last
+    newline is left out: a stream that does not end in a newline was taken
+    while the application was still writing it, and its tail is not a
+    whole record. Each file is read whole, which suits pieces of a fixed,
+    small size. Raises OSError when a file cannot be read.
+    """
+    carried = b""
+    for record_file in record_files:
+        with os.fdopen(open_record_file(record_file), "rb") as piece_file:
+            stream = carried + piece_file.read()
+        last_newline = stream.rfind(b"\n")
+        if last_newline == -1:
+            carried = stream
+            continue
+        # Split at newlines alone, as reading a file line by line does;
+        # splitlines would cut at a carriage return too.
+        for line in stream[:last_newline].split(b"\n"):
+            yield line + b"\n"
+        carried = stream[last_newline + 1 :]
 
 
 def open_record_file(record_file: Path) -> int:
