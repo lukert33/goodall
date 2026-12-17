@@ -1,0 +1,37 @@
+:root {
+  --background: #fbfaf7;
+  --text: #1d1d1b;
+  --muted: #5c5b55;
+  --accent: #1f5f4a;
+  --rule: #dcd9cf;
+  --code-background: #efede6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #161714;
+    --text: #ecebe4;
+    --muted: #a6a59b;
+    --accent: #7fcfb0;
+    --rule: #34352f;
+    --code-background: #23241f;
+  }
+}
+body {
+  background: var(--background);
+  color: var(--text);
+  font: 18px/1.6 Georgia, "Iowan Old Style", serif;
+  margin: 0;
+}
+header, main, footer { max-width: 42rem; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 24px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+header strong { font-size: 1.2rem; }
+nav a { margin-right: 1rem; font-size: 0.95rem; }
+a { color: var(--accent); }
+h1 { font-size: 2rem; line-height: 1.2; margin-top: 2rem; }
+h2 { margin-top: 2.2rem; }
+pre, code { background: var(--code-background); font: 0.9rem/1.5 ui-monospace, Menlo, monospace; }
+code { padding: 0.1em 0.3em; border-radius: 3px; }
+pre { padding: 12px; overflow-x: auto; border-radius: 4px; }
+pre code { padding: 0; background: none; }
+blockquote { margin: 1rem 0; padding-left: 1rem; border-left: 3px solid var(--rule); color: var(--muted); }
+footer { color: var(--muted); font-size: 0.9rem; padding-top: 1rem; padding-bottom: 3rem; margin-top: 3rem; border-top: 1px solid var(--rule); }
