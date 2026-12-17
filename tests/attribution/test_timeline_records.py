@@ -138,6 +138,22 @@ def test_ended_work_blocks_come_from_the_record_repo_and_from_those_still_waitin
     assert str(found[1].raw_record.path) == recorded_path
 
 
+def test_a_work_block_keeps_its_account_mode_and_one_recorded_before_goodall_wrote_it_is_dedicated(
+    record_repo: Path, log_directory: Path
+) -> None:
+    # ADR 0021: a mixed account's work blocks are a real eval, and every
+    # export says which mode each was recorded in.
+    mixed = dataclasses.replace(ended_work_block(NINE, 30), account_mode="mixed")
+    unsaid = ended_work_block(NINE + timedelta(hours=1), 30)
+    assert unsaid.account_mode is None
+    write_record(record_repo, mixed)
+    write_record(record_repo, unsaid)
+
+    found = timeline_records.ended_work_blocks(record_repo, log_directory, [])
+
+    assert [block.account_mode for block in found] == ["mixed", "dedicated"]
+
+
 def test_with_an_empty_record_repo_there_is_nothing_and_no_problem(record_repo: Path, log_directory: Path) -> None:
     problems: list[str] = []
 

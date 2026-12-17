@@ -158,7 +158,7 @@ from goodall.capture.source_applications import AgentSession
 from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.derived_folders import EXPORT_MARKER_FILE_NAME
-from goodall.core.local_settings import read_local_settings
+from goodall.core.local_settings import ACCOUNT_MODES, read_local_settings
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.export import notes_and_mistakes
@@ -183,7 +183,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "14"
+METADATA_EXPORT_RULES_VERSION = "15"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -882,6 +882,7 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
                 "started_at": minute_of(work_block.started_at),
                 "ended_at": minute_of(work_block.ended_at),
                 "end_state": work_block.end_state,
+                "account_mode": work_block.account_mode,
             }
         )
 
@@ -1156,6 +1157,8 @@ def released_problems(released: ReleasedTimeline) -> list[str]:
     for work_block in released.work_blocks:
         if work_block["end_state"] is not None and work_block["end_state"] not in END_STATES:
             problems.add("a work block's end_state is not on its list")
+        if work_block["account_mode"] not in ACCOUNT_MODES:
+            problems.add("a work block's account_mode is not on its list")
     for recorded in released.notes_and_mistakes:
         if recorded["kind"] not in notes_and_mistakes.RECORDED_KINDS:
             problems.add("a note or mistake's kind is not on its list")

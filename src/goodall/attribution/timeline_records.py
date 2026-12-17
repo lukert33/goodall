@@ -69,6 +69,7 @@ from goodall.attribution.timeline_entries import (
     listed_purpose,
 )
 from goodall.capture import goodall_started_sessions, records, work_blocks
+from goodall.core.local_settings import DEDICATED_ACCOUNT_MODE
 
 
 def read_record_files[RecordType](
@@ -209,7 +210,10 @@ def ended_work_blocks(record_repo: Path, log_directory: Path, problems: list[str
             continue
         record_ids.add(record.id)
         end_state = record.end_state if record.end_state in records.END_STATES else None
-        found.append(TimelineWorkBlock(record.started_at, record.ended_at, end_state, raw_record))
+        # A record written before goodall recorded the account mode was
+        # recorded in a dedicated eval account: there was no other kind.
+        account_mode = record.account_mode if record.account_mode is not None else DEDICATED_ACCOUNT_MODE
+        found.append(TimelineWorkBlock(record.started_at, record.ended_at, end_state, account_mode, raw_record))
     return sorted(found, key=lambda work_block: (work_block.started_at, str(work_block.raw_record.path)))
 
 
