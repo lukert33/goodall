@@ -79,9 +79,10 @@ goodall report
 
 `goodall report` is the quickest thing to try. It needs no account and no
 setup: it reads the Claude Code, Codex and Antigravity history already on
-this Mac, changes none of it, and shows a summary of your sessions and the
-moments you stepped in, without any prompt or reply. Add `--since
-2026-11-24` to choose the days. What it reads and shows is in
+this Mac, changes none of it, and shows a summary of your sessions without
+any prompt or reply. For Claude Code it also shows the moments you stepped
+in; Codex and Antigravity history is summarized, but has no such moments.
+Add `--since 2026-11-24` to choose the days. What it reads and shows is in
 [docs/analysis/preview-report.md](docs/analysis/preview-report.md).
 
 To set goodall up for real, run:

@@ -40,6 +40,12 @@ function run(argv) {
       export_done: historyExportDone(input.progress)
     });
   }
+  if (input.ask === "duration") {
+    return JSON.stringify({
+      label: durationForPeople(input.seconds),
+      sentence: durationInWords(input.seconds)
+    });
+  }
   var found = input.starting.history;
   var state = startingState(input.starting);
   var history = state.history;
@@ -823,3 +829,22 @@ def test_the_first_screen_names_the_agent_apps_with_history_on_this_mac(driver_s
     assert json.loads(ask(driver_script, [], history=only_one))["agent_apps"] == "Codex"
     # Nothing is known while the history is still being read.
     assert json.loads(ask(driver_script, [], history={**FOUND, "sessions": []}))["agent_apps"] == "your agent apps"
+
+
+def duration_words(driver_script: Path, seconds: int) -> dict[str, str]:
+    driver_input = json.dumps({"starting": starting_document(), "changes": [], "ask": "duration", "seconds": seconds})
+    completed = subprocess.run(
+        ["osascript", "-l", "JavaScript", str(driver_script), driver_input], capture_output=True, text=True, check=False
+    )
+    assert completed.returncode == 0, completed.stderr
+    words: dict[str, str] = json.loads(completed.stdout)
+    return words
+
+
+def test_a_length_of_time_is_written_out_in_a_sentence_and_short_in_a_label(driver_script: Path) -> None:
+    """The history path builds the length of ActivityWatch activity for chips and sentences alike (goodall-naov)."""
+    assert duration_words(driver_script, 18600) == {"label": "5 h 10 min", "sentence": "5 hours and 10 minutes"}
+    assert duration_words(driver_script, 7200) == {"label": "2 h", "sentence": "2 hours"}
+    assert duration_words(driver_script, 2400) == {"label": "40 min", "sentence": "40 minutes"}
+    assert duration_words(driver_script, 3660) == {"label": "1 h 1 min", "sentence": "1 hour and 1 minute"}
+    assert duration_words(driver_script, 10) == {"label": "under 1 min", "sentence": "under 1 minute"}

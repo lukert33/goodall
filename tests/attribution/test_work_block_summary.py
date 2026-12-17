@@ -275,3 +275,11 @@ def test_history_replayed_into_a_codex_subagent_adds_no_row_and_no_count(account
     assert "spawn_agent" not in [what for _, what in tool_runs]
     # One replayed reply, one replayed spawn_agent call and three replayed bookkeeping lines.
     assert summary.left_out[work_block_summary.COPIES_LEFT_OUT] == 5
+
+
+def test_a_focus_row_writes_out_how_long_the_person_was_there_while_the_length_label_keeps_the_short_form() -> None:
+    """The row is a phrase, so it is written out; `describe_seconds` stays for labels (goodall-naov)."""
+    entry: Any = SimpleNamespace(application="Safari", kind="application_focus", duration_seconds=125.0)
+
+    assert work_block_summary.describe_focus(entry) == "In Safari for 2 minutes and 5 seconds"
+    assert work_block_summary.describe_seconds(125.0) == "2 min 5 s"

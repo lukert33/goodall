@@ -1257,7 +1257,7 @@ def test_a_record_repo_check_whose_git_never_finishes_says_so(healthy_account: E
     assert git_repository_check["status"] == "fail"
     assert isinstance(git_repository_check["detail"], str)
     assert "could not ask git" in git_repository_check["detail"]
-    assert "`git rev-parse --show-toplevel` timed out after 10 s" in git_repository_check["detail"]
+    assert "`git rev-parse --show-toplevel` timed out after 10 seconds" in git_repository_check["detail"]
 
 
 def test_a_command_the_fake_runner_was_not_told_about_fails_the_test_and_names_it(
@@ -1287,7 +1287,7 @@ def test_an_account_check_that_never_finishes_is_reported_as_timed_out_and_docto
     account_check = check_document(document, "eval_account.standard_account")
     assert account_check["status"] == "fail"
     assert isinstance(account_check["detail"], str)
-    assert "`/usr/bin/id -Gn` timed out after 10 s" in account_check["detail"]
+    assert "`/usr/bin/id -Gn` timed out after 10 seconds" in account_check["detail"]
     # Every other check still ran.
     assert document["summary"] == {"passed": 35, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
 
@@ -1781,7 +1781,7 @@ def test_a_secrets_manager_that_never_answers_fails_within_its_timeout(healthy_a
     assert signed_in_check["status"] == "fail"
     assert failure_kinds(document, "secrets.secrets_manager_signed_in") == ["secrets_manager_did_not_answer"]
     assert isinstance(signed_in_check["detail"], str)
-    assert "`op whoami` timed out after 10 s" in signed_in_check["detail"]
+    assert "`op whoami` timed out after 10 seconds" in signed_in_check["detail"]
 
 
 def test_an_env_file_with_no_references_does_not_ask_the_secrets_manager_anything(
@@ -1845,7 +1845,7 @@ def test_references_whose_items_could_not_be_listed_in_time_are_unverified_not_p
     report_text = " ".join(standard_output.split())
     assert "ANTHROPIC_API_KEY_ENGINEERING (line 3)" in report_text
     assert "ANTHROPIC_ADMIN_KEY (line 5)" in report_text
-    assert "`op item list` did not answer within 10 s" in report_text
+    assert "`op item list` did not answer within 10 seconds" in report_text
     assert EVAL_VAULT_ID not in standard_output + json.dumps(document)
 
 

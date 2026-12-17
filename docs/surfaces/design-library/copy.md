@@ -473,7 +473,7 @@ Other applications
 
 What you were doing yourself during your work blocks: which application was in front and when you were away. Window titles and web addresses stay on this Mac.
 
-100 steps and 5 h 10 min of your own activity during your work blocks go in the export. For each step: when it happened, what kind of step it was, and which tool. For your own activity: the application and the times. No prompts, replies, commands or window titles.
+100 steps and 5 hours and 10 minutes of your own activity during your work blocks go in the export. For each step: when it happened, what kind of step it was, and which tool. For your own activity: the application and the times. No prompts, replies, commands or window titles.
 
 Back
 Next
@@ -3169,7 +3169,7 @@ No step highlighted.
 In the export
 What you wrote in this export summary, first in the export
 Metadata about 100 steps across 3 agent apps
-Your own activity from ActivityWatch during your work blocks: 5 h 10 min in 3 applications and others
+Your own activity from ActivityWatch during your work blocks: 5 hours and 10 minutes in 3 applications and others
 Excluded from the export
 Notes and mistakes you marked during work blocks
 Window titles and web addresses from ActivityWatch
@@ -4140,7 +4140,7 @@ Show the tools the agent used
 
 01:00:00 PM
 HUMAN
-In Claude for 25 min 30 s
+In Claude for 25 minutes and 30 seconds
 01:04:00 PM
 HUMAN
 Asked the agent
@@ -4179,7 +4179,7 @@ The frost dates come from the county table, not from the agent.
 
 01:25:30 PM
 HUMAN
-In Claude for 25 min 30 s
+In Claude for 25 minutes and 30 seconds
 01:41:00 PM
 HUMAN
 Asked the agent
@@ -4197,31 +4197,31 @@ Checked. It is done.
 
 01:51:00 PM
 HUMAN
-In Terminal for 13 min 30 s
+In Terminal for 13 minutes and 30 seconds
 02:04:30 PM
 HUMAN
-In Terminal for 13 min 30 s
+In Terminal for 13 minutes and 30 seconds
 02:18:00 PM
 HUMAN
-In Safari for 12 min
+In Safari for 12 minutes
 02:30:00 PM
 HUMAN
-In Safari for 12 min
+In Safari for 12 minutes
 02:42:00 PM
 HUMAN
-In Notes for 7 min 30 s
+In Notes for 7 minutes and 30 seconds
 02:49:30 PM
 HUMAN
-In Notes for 7 min 30 s
+In Notes for 7 minutes and 30 seconds
 02:57:00 PM
 HUMAN
-In Preview for 4 min 30 s
+In Preview for 4 minutes and 30 seconds
 03:01:30 PM
 HUMAN
-In Preview for 4 min 30 s
+In Preview for 4 minutes and 30 seconds
 03:06:00 PM
 HUMAN
-In Claude for 24 min
+In Claude for 24 minutes
 Written by a model
 
 The part above is goodall listing what the record holds. This part is words a model wrote from that record when you asked, so check it against the rows above: it can be wrong, and it is never goodall's research output. It is kept on this Mac, labeled with the model that wrote it, and every earlier summary of the work block is kept beside the newest.
