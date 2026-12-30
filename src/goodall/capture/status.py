@@ -103,7 +103,10 @@ def run_status(
         return report_failures(terminal, eval_reading, as_json)
     now = clock()
     log_directory = eval_reading.local_settings.log_directory.path
-    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder)
+    # A program reads --json, and the paragraph naming a work block goodall
+    # closed has no place in its document, so what check-time-limit held
+    # is left for a person (goodall.capture.held_closings).
+    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder, read_by_person=not as_json)
     active = work_blocks.active_work_block(log_directory, now)
     receiver = None
     status_warnings = []

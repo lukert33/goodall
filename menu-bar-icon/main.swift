@@ -134,6 +134,9 @@ func runGoodall(_ arguments: [String], keepErrors: Bool) -> CommandResult {
     // variable on to goodall.
     var childEnvironment = ProcessInfo.processInfo.environment
     childEnvironment["CLAUDECODE"] = nil
+    // Nobody reads what this program's goodall prints, so goodall keeps what it would
+    // have told a person for a command they run themselves (goodall.capture.held_closings).
+    childEnvironment["GOODALL_RUN_BY"] = "menu-bar-icon"
     process.environment = childEnvironment
     do {
         try process.run()
