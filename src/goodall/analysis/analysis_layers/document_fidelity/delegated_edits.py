@@ -33,35 +33,12 @@ Each edit is joined to three things:
 (c) **Its before-state**: the latest backup of the file that Claude Code
     took at or before the edit.
 
-What the before-state rule relies on. The test fixtures hold only empty
-snapshots, so this was worked out from the development account's own Claude
-Code 2.1 transcripts and file-history folders on 2026-11-30, by reading their
-structure and never their text:
-
-- Claude Code keeps a Claude session's backups in
-  `file-history/<session id>/`, which goodall.capture.claude_family copies to
-  `claude-config/<config folder, dashed>/file-history/<session id>/` in the
-  log directory. A backup is named `<file key>@v<version>`. The file key is
-  the first 16 hex digits of the SHA-256 of the file's absolute path: it
-  held for every backup named in 345 transcripts whose file an edit tool
-  had named. file_key_for computes it from the call's own path, so a file
-  is named the same whether or not a backup of it exists.
-- A `file-history-snapshot` line follows each prompt the person sends. Its
-  `messageId` is that prompt's `uuid`, and `snapshot.trackedFileBackups`
-  maps each file the agent has edited in the Claude session (a path relative
-  to the session's folder, or absolute outside it, which this layer never
-  reads) to the latest backup: `backupFileName`, `version` and `backupTime`.
-  When the file changed since its last backup, a new version is taken at
-  that moment, so `backupTime` is the prompt's time; otherwise the old entry
-  is repeated. `backupFileName` is null when there is no copy to keep (the
-  file did not exist); that is no before-state. No line had
-  `isSnapshotUpdate: true`; if one does, its backups are read the same way.
-- Version 1 is taken just before the agent's first edit of the file in the
-  Claude session, and is in no snapshot line. So it is at or before every
-  edit of that file in the session, and it is the before-state when no
-  backup named in a snapshot is. A file the agent created has none.
-- Subagents' transcripts hold no snapshot lines. A subagent's edit is read
-  against the snapshots of the Claude session whose folder holds it.
+What the before-state rule relies on (how Claude Code names its backups,
+which backups its `file-history-snapshot` lines name, and where goodall
+copies them) is in goodall.attribution.claude_file_history, which the
+timeline shares to point a change to the agent's memory at its backup.
+The rule was worked out from the development account's own Claude Code
+2.1 transcripts and file-history folders on 2026-11-30.
 
 So the before-state is exact for the first edit of a file in each turn, and
 for later edits in the same turn it is the file as the turn began.
@@ -130,7 +107,6 @@ And each edit is described, so outcomes can be read by kind of document:
     before-state, or one that is not UTF-8 text, has none.
 """
 
-import hashlib
 import sqlite3
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -140,12 +116,19 @@ from goodall.analysis.analysis_layers.document_fidelity import characteristics, 
 from goodall.analysis.analysis_layers.document_fidelity.characteristics import DocumentCharacteristics
 from goodall.analysis.analysis_layers.document_fidelity.outcomes import EditLines, LaterVersion, Outcome
 from goodall.analysis.analysis_layers.document_fidelity.replays import ReplayStep
+from goodall.attribution.claude_file_history import (
+    NamedBackup,
+    backups_named_in,
+    choose_after_backup,
+    choose_before_backup,
+    claude_session_transcript,
+    file_key_for,
+    find_backup,
+)
 from goodall.attribution.timeline import parse_time
 from goodall.attribution.timeline_claude import numbered_content_blocks
 from goodall.attribution.timeline_entries import IN_LOG_DIRECTORY, KIND_TOOL_CALL, KIND_TOOL_RESULT
 from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
-from goodall.capture import claude_family
-from goodall.capture.verbatim_copies import list_folders
 
 # The tools through which the agent edits a file, by the name a transcript
 # gives them. Each is on the timeline's list of tools, so its name is kept.
@@ -162,12 +145,6 @@ RESULT_OK = "ok"
 RESULT_ERROR = "error"
 NO_RESULT = "no_result"
 RESULT_OUTCOMES = (RESULT_OK, RESULT_ERROR, NO_RESULT)
-
-# The folder, in each copy of a Claude config folder, holding file-edit backups.
-FILE_HISTORY_FOLDER_NAME = "file-history"
-
-# How many hex digits of the SHA-256 of a file's path Claude Code names its backups with.
-FILE_KEY_LENGTH = 16
 
 SCHEMA = """
 CREATE TABLE delegated_edits (
@@ -270,15 +247,6 @@ class ToolResultBlock:
     position: int
     content_block: int
     is_error: bool
-
-
-@dataclass(frozen=True)
-class NamedBackup:
-    """A backup a `file-history-snapshot` line names: which file, which version, and when Claude Code took it."""
-
-    file_key: str
-    version: int
-    backup_at: datetime
 
 
 @dataclass(frozen=True)
@@ -818,77 +786,6 @@ def address_values(address: EventAddress | None) -> tuple[object, ...]:
     return (address.kept_in, address.path, address.position, address.content_block, address.kind)
 
 
-def file_key_for(file_path: str) -> str:
-    """The name Claude Code gives a file's backups: the first 16 hex digits of the SHA-256 of its path.
-
-    It names one file across edits and backups without holding its path,
-    which ADR 0019 keeps out of derived data. See the module docstring for
-    how the rule was checked.
-    """
-    return hashlib.sha256(file_path.encode("utf-8")).hexdigest()[:FILE_KEY_LENGTH]
-
-
-def choose_before_backup(
-    named_backups: list[NamedBackup], file_key: str, edited_at: datetime, first_backup_kept: bool
-) -> int | None:
-    """The version of the latest backup of this file taken at or before the edit (rule c); None when there is none.
-
-    `named_backups` are those the Claude session's snapshot lines name.
-    `first_backup_kept` says whether version 1, which no snapshot names,
-    is in the copy: it was taken at the first edit of the file, so it is at
-    or before every edit and is chosen when no named backup is. Two backups
-    at one moment: the higher version is the later.
-    """
-    chosen: NamedBackup | None = None
-    for named_backup in named_backups:
-        if named_backup.file_key != file_key or named_backup.backup_at > edited_at:
-            continue
-        if chosen is None or (named_backup.backup_at, named_backup.version) > (chosen.backup_at, chosen.version):
-            chosen = named_backup
-    if chosen is not None:
-        return chosen.version
-    if first_backup_kept:
-        return 1
-    return None
-
-
-def choose_after_backup(named_backups: list[NamedBackup], file_key: str, last_edited_at: datetime) -> int | None:
-    """The version of the file's next backup (rule d): the earliest named with a time after the last edit; or None.
-
-    A snapshot that names an older backup again keeps that backup's own
-    time, so only a backup taken after the edits can be chosen. Two
-    backups at one moment: the lower version is the earlier.
-    """
-    chosen: NamedBackup | None = None
-    for named_backup in named_backups:
-        if named_backup.file_key != file_key or named_backup.backup_at <= last_edited_at:
-            continue
-        if chosen is None or (named_backup.backup_at, named_backup.version) < (chosen.backup_at, chosen.version):
-            chosen = named_backup
-    if chosen is None:
-        return None
-    return chosen.version
-
-
-def claude_session_transcript(path: PurePosixPath) -> tuple[str, PurePosixPath] | None:
-    """The Claude session a copied transcript belongs to, and that session's own transcript, by path in the logs.
-
-    A session's transcript is `transcripts/<project folder>/<session id>.jsonl`;
-    a subagent's is under `transcripts/<project folder>/<session id>/`
-    (goodall.capture.claude_family). None for a path of neither shape.
-    """
-    parts = path.parts
-    if len(parts) < 3 or parts[0] != claude_family.TRANSCRIPTS_FOLDER_NAME:
-        return None
-    project_folder_name = parts[1]
-    if len(parts) == 3:
-        claude_session = PurePosixPath(parts[2]).stem
-    else:
-        claude_session = parts[2]
-    session_transcript = PurePosixPath(parts[0], project_folder_name, f"{claude_session}.jsonl")
-    return claude_session, session_transcript
-
-
 def read_transcript_facts(transcript: Path) -> TranscriptFacts:
     """Read one raw transcript, read-only, for its edit calls, tool results and named backups.
 
@@ -956,36 +853,6 @@ def noticed_change_in(record: dict[str, object]) -> NoticedChange | None:
     if noticed_at.tzinfo is None:
         return None
     return NoticedChange(file_key_for(file_name), noticed_at)
-
-
-def backups_named_in(record: dict[str, object]) -> list[NamedBackup]:
-    """Every backup one `file-history-snapshot` line names; one with no file, version or zoned time is passed over."""
-    named: list[NamedBackup] = []
-    snapshot = record.get("snapshot")
-    if not isinstance(snapshot, dict):
-        return named
-    tracked_file_backups = snapshot.get("trackedFileBackups")
-    if not isinstance(tracked_file_backups, dict):
-        return named
-    for backup in tracked_file_backups.values():
-        if not isinstance(backup, dict):
-            continue
-        backup_file_name = backup.get("backupFileName")
-        version = backup.get("version")
-        backup_time = backup.get("backupTime")
-        if not isinstance(backup_file_name, str) or "@" not in backup_file_name:
-            continue
-        if not isinstance(version, int) or isinstance(version, bool) or not isinstance(backup_time, str):
-            continue
-        try:
-            backup_at = datetime.fromisoformat(backup_time)
-        except ValueError:
-            continue
-        if backup_at.tzinfo is None:
-            continue
-        file_key = backup_file_name.partition("@")[0]
-        named.append(NamedBackup(file_key, version, backup_at))
-    return named
 
 
 class TranscriptReader:
@@ -1159,11 +1026,7 @@ class TranscriptReader:
 
     def backup_file(self, claude_session: str, file_key: str, version: int) -> Path | None:
         """Where the log directory keeps this backup, in any Claude config folder's copy; None when it is in none."""
-        copies_folder = self.log_directory / claude_family.CLAUDE_CONFIG_COPIES_FOLDER_NAME
-        for config_copy_name in list_folders(copies_folder):
-            backup = (
-                copies_folder / config_copy_name / FILE_HISTORY_FOLDER_NAME / claude_session / f"{file_key}@v{version}"
-            )
-            if backup.is_file():
-                return backup
-        return None
+        backup = find_backup(self.log_directory, claude_session, file_key, version)
+        if backup is None:
+            return None
+        return self.log_directory / backup

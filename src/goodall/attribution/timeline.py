@@ -46,6 +46,9 @@ every column's allowed values):
   entry, one row for each work block it quoted from and each mistake it
   quoted, pointing at that record, with the commit id of the version
   quoted. Rows are numbered in the order the briefing's record gives them.
+- `memory_backups`: for a `tool_call` that changed the agent's memory, one
+  row pointing at Claude Code's backup of the memory file as it was just
+  before (Claude family rule 7), when that backup was copied.
 
 Times are text in UTC, always written the same way
 (`2026-11-16T09:35:00.123000Z`), so that sorting the text sorts the times.
@@ -112,7 +115,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "10"
+SCHEMA_VERSION = "11"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
@@ -162,6 +165,11 @@ CREATE TABLE entries (
     content_block INTEGER
 );
 CREATE TABLE briefed_work_blocks (
+    id INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL REFERENCES entries (id),
+    raw_record_id INTEGER NOT NULL REFERENCES raw_records (id)
+);
+CREATE TABLE memory_backups (
     id INTEGER PRIMARY KEY,
     entry_id INTEGER NOT NULL REFERENCES entries (id),
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id)
@@ -531,6 +539,11 @@ def insert_everything(
                 "INSERT INTO quoted_mistakes (entry_id, raw_record_id, version) VALUES (?, ?, ?)",
                 (cursor.lastrowid, raw_record_number(quoted.mistake), quoted.version),
             )
+        if entry.memory_before is not None:
+            connection.execute(
+                "INSERT INTO memory_backups (entry_id, raw_record_id) VALUES (?, ?)",
+                (cursor.lastrowid, raw_record_number(entry.memory_before)),
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -613,6 +626,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
         ).fetchall()
         briefed_work_blocks = read_briefed_work_blocks(connection)
         quoted_mistakes = read_quoted_mistakes(connection)
+        memory_backups = read_memory_backups(connection)
     finally:
         connection.close()
     entries = []
@@ -644,9 +658,22 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 work_block=about_work_block,
                 briefed_work_blocks=tuple(briefed_work_blocks.get(entry_number, [])),
                 quoted_mistakes=tuple(quoted_mistakes.get(entry_number, [])),
+                memory_before=memory_backups.get(entry_number),
             )
         )
     return entries
+
+
+def read_memory_backups(connection: sqlite3.Connection) -> dict[int, RawRecordPointer]:
+    """The pointer to the backup of the memory a tool call changed, as it was just before, by the entry's row."""
+    found: dict[int, RawRecordPointer] = {}
+    rows = connection.execute(
+        "SELECT entry_id, kept_in, path FROM memory_backups "
+        "JOIN raw_records ON raw_records.id = memory_backups.raw_record_id"
+    )
+    for entry_number, kept_in, path in rows:
+        found[entry_number] = RawRecordPointer(kept_in, PurePosixPath(path))
+    return found
 
 
 def read_briefed_work_blocks(connection: sqlite3.Connection) -> dict[int, list[RawRecordPointer]]:

@@ -57,6 +57,15 @@ How a transcript line becomes entries:
    config folder a session used. The mark is a new column and not a new
    kind, because the kind is part of the event address (ADR 0026): an
    entry marked here keeps the address it had before rule 7.
+   New in version 21: a `write` or `edit` tool call read from the log
+   directory also holds, in `memory_before`, the pointer to Claude Code's
+   backup of the memory file as it was just before the change, chosen by
+   goodall.attribution.claude_file_history from the Claude session's
+   snapshot lines (the latest backup of the file taken at or before the
+   tool call), when that backup was copied. A Read's text is in its
+   result's line, and a Write's or an Edit's new text in its call's, so
+   each entry's own pointer leads to those. A preview, read in place,
+   holds no `memory_before`.
 8. Every entry rule 3 makes from an assistant line (its words, reasoning
    and tool calls, or its one `entry` when it has none of these) holds the
    line's `message.model`, kept only when goodall lists it
@@ -71,18 +80,26 @@ What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
 when goodall lists it), whether a result was an error, whether a tool
 call's file is a memory file, and an assistant line's model (kept only
-when goodall lists it). The file's path is read to decide that and
-is never kept. No text of a prompt, a reply, a tool's input or its output
+when goodall lists it). The file's path is read to decide that, and to
+name its backups by their key, and is never kept. No text of a prompt, a reply, a tool's input or its output
 is kept, or shown in a problem.
 """
 
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from goodall.attribution.actor_labels import EntryLabel, LabeledTranscript, label_transcript
+from goodall.attribution.claude_file_history import (
+    NamedBackup,
+    backups_named_in,
+    choose_before_backup,
+    claude_session_transcript,
+    file_key_for,
+    find_backup,
+)
 from goodall.attribution.human_actions import (
     EntryIdentity,
     ParseResult,
@@ -162,6 +179,7 @@ def entries_from_transcripts(log_directory: Path) -> SourceEntries:
         log_directory / claude_family.TRANSCRIPTS_FOLDER_NAME,
         IN_LOG_DIRECTORY,
         PurePosixPath(claude_family.TRANSCRIPTS_FOLDER_NAME),
+        backups_in=log_directory,
     )
 
 
@@ -171,6 +189,7 @@ def entries_from_projects_folder(
     path_inside: PurePosixPath,
     session_files: Collection[Path] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    backups_in: Path | None = None,
 ) -> SourceEntries:
     """Every entry from the Claude sessions in a folder laid out like Claude Code's projects folder.
 
@@ -189,6 +208,10 @@ def entries_from_projects_folder(
       transcripts to read) before the first one and after each, so a page can
       show a progress bar (goodall-kei4). The total is known first because
       the transcripts are listed before any is read.
+    - `backups_in`, when given, is the log directory whose copies of Claude
+      Code's file-edit backups a change to the agent's memory is pointed at
+      (rule 7). It is given only for the log directory's own transcripts,
+      whose paths claude_file_history knows how to read.
 
     Never raises for anything on the disk: a transcript that cannot be read
     becomes a problem naming the file, and the rest are still read.
@@ -238,14 +261,53 @@ def entries_from_projects_folder(
     for read in read_transcripts:
         counted_entries.append((read.transcript, read.counted_entries_by_line.values()))
     first_transcript_by_entry = first_transcript_of_each_entry(counted_entries)
+    named_backups_by_transcript: dict[PurePosixPath, list[NamedBackup]] = {}
+    for read in read_transcripts:
+        named_backups_by_transcript[read.raw_record.path] = read.named_backups
     for read in read_transcripts:
         gathered.without_a_time += read.without_a_time
         for line_number, line_entries in read.entries_by_line.items():
             entry_identity = read.counted_entries_by_line.get(line_number)
             if is_counted_in_another_transcript(entry_identity, read.transcript, first_transcript_by_entry):
                 continue
-            gathered.entries.extend(line_entries)
+            for line_entry in line_entries:
+                if backups_in is not None:
+                    line_entry = with_memory_before(line_entry, read, named_backups_by_transcript, backups_in)
+                gathered.entries.append(line_entry)
     return gathered
+
+
+def with_memory_before(
+    entry: TimelineEntry,
+    read: "ReadTranscript",
+    named_backups_by_transcript: dict[PurePosixPath, list[NamedBackup]],
+    log_directory: Path,
+) -> TimelineEntry:
+    """The entry, holding the pointer to its memory file's backup from just before, when it changed memory (rule 7).
+
+    Any other entry, and a change whose backup was not copied or never
+    existed (a memory file the agent created has none), is given back as it
+    is. The backups are chosen from the snapshot lines of the Claude
+    session's own transcript, since a subagent's transcript holds none.
+    """
+    if entry.kind != KIND_TOOL_CALL or entry.memory_access not in (MEMORY_WRITE, MEMORY_EDIT):
+        return entry
+    if entry.position is None or entry.content_block is None:
+        return entry
+    file_key = read.memory_file_keys.get((entry.position, entry.content_block))
+    session = claude_session_transcript(read.raw_record.path)
+    if file_key is None or session is None:
+        return entry
+    claude_session, session_transcript = session
+    named_backups = named_backups_by_transcript.get(session_transcript, [])
+    first_backup_kept = find_backup(log_directory, claude_session, file_key, 1) is not None
+    version = choose_before_backup(named_backups, file_key, entry.started_at, first_backup_kept)
+    if version is None:
+        return entry
+    backup = find_backup(log_directory, claude_session, file_key, version)
+    if backup is None:
+        return entry
+    return replace(entry, memory_before=RawRecordPointer(IN_LOG_DIRECTORY, backup))
 
 
 @dataclass
@@ -254,13 +316,19 @@ class ReadTranscript:
 
     `counted_entries_by_line` is the human actions' (ParseResult), which
     rule 6 is decided from. `without_a_time` counts the lines that hold
-    something but no time (rule 1).
+    something but no time (rule 1). For rule 7's backups: `named_backups`
+    are the backups the transcript's snapshot lines name, and
+    `memory_file_keys` the key of the memory file each tool call names, by
+    its line and content block. A key is a hash of the path, never the path.
     """
 
     transcript: Path
+    raw_record: RawRecordPointer
     entries_by_line: dict[int, list[TimelineEntry]]
     counted_entries_by_line: dict[int, EntryIdentity]
     without_a_time: int
+    named_backups: list[NamedBackup] = field(default_factory=list)
+    memory_file_keys: dict[tuple[int, int], str] = field(default_factory=dict)
 
 
 def read_transcript(transcript: Path, raw_record: RawRecordPointer, in_subagent: bool) -> ReadTranscript:
@@ -275,7 +343,18 @@ def read_transcript(transcript: Path, raw_record: RawRecordPointer, in_subagent:
     parse_result = parse_human_actions(transcript, records)
     labeled = label_transcript(transcript, records, parse_result)
     entries_by_line, without_a_time = entries_by_line_of(records, raw_record, in_subagent, parse_result, labeled)
-    return ReadTranscript(transcript, entries_by_line, parse_result.counted_entries_by_line, without_a_time)
+    read = ReadTranscript(transcript, raw_record, entries_by_line, parse_result.counted_entries_by_line, without_a_time)
+    for line_number, record in records:
+        if isinstance(record, UnreadableLine):
+            continue
+        read.named_backups.extend(backups_named_in(record))
+        for place, block in numbered_content_blocks(record):
+            if block.get("type") != "tool_use":
+                continue
+            memory_file = memory_file_of(block.get("name"), block.get("input"))
+            if memory_file is not None:
+                read.memory_file_keys[(line_number, place)] = file_key_for(memory_file)
+    return read
 
 
 def session_file_of(projects_folder: Path, relative_path: Path) -> Path:
@@ -410,15 +489,25 @@ def memory_access_of(tool_name: object, tool_input: object) -> str | None:
     its input. A shell command or a search over the memory folder is not
     looked at: docs/attribution/timeline.md lists what this misses.
     """
-    if not isinstance(tool_name, str):
+    if not isinstance(tool_name, str) or memory_file_of(tool_name, tool_input) is None:
         return None
-    access = MEMORY_ACCESS_BY_TOOL.get(tool_name)
-    if access is None or not isinstance(tool_input, dict):
+    return MEMORY_ACCESS_BY_TOOL[tool_name]
+
+
+def memory_file_of(tool_name: object, tool_input: object) -> str | None:
+    """The path of the memory file a tool call reads or changes (rule 7), or None when it touches none.
+
+    The path is used only to decide and to name the file's backups by
+    their key; it is never kept.
+    """
+    if not isinstance(tool_name, str) or tool_name not in MEMORY_ACCESS_BY_TOOL:
+        return None
+    if not isinstance(tool_input, dict):
         return None
     for path_field in TOOL_INPUT_PATH_FIELDS:
         path = tool_input.get(path_field)
         if isinstance(path, str) and is_memory_path(path):
-            return access
+            return path
     return None
 
 
