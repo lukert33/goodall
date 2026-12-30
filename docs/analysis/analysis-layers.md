@@ -9,7 +9,9 @@ record repo, the timeline and other layers' databases stay as they are.
 The first layer built is `document_fidelity`
 (`docs/analysis/analysis-layers/document_fidelity.md`). `where_caught`
 (`docs/analysis/analysis-layers/where_caught.md`) puts where each marked
-mistake was caught, as the person said, beside the timeline. The first judgmental
+mistake was caught, as the person said, beside the timeline. `model_usage`
+(`docs/analysis/analysis-layers/model_usage.md`) counts the tokens of every
+model response, by work block, beside Claude Code's own listed cost. The first judgmental
 one is `work_block_summary`, the model-written part of a work block summary
 (`docs/analysis/analysis-layers/work_block_summary.md`): it is about one work
 block, is asked for with `goodall analyze work_block_summary --work-block
