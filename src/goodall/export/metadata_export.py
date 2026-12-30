@@ -569,7 +569,10 @@ def read_preview(
     (claude_family.opens_as_goodall_run). A record could have been written
     by hand; copying a work block trusts it no further
     (goodall.capture.agent_session_copies), and a preview must not drop
-    work that copying would keep as the person's.
+    work that copying would keep as the person's. A fork of such a session
+    (claude --resume <id> --fork-session) has an id no record names but
+    opens with what goodall gave the model, so it is left out the same way
+    (agent_session_copies.is_fork_of_goodall_started_session).
     """
     session_files = []
     for session_file in session_files_in(projects_folder):
@@ -577,6 +580,8 @@ def read_preview(
             agent_session = AgentSession(id=session_file.stem, folder=session_file.parent)
             if claude_family.opens_as_goodall_run(agent_session):
                 continue
+        elif is_fork_of_a_session_goodall_started(session_file, sessions_to_leave_out):
+            continue
         session_files.append(session_file)
     given_folders = []
     for given in request.repositories:
@@ -721,6 +726,21 @@ def codex_threads_chosen(
             continue
         threads_by_folder.setdefault(thread.folder, []).append(thread.id)
     return threads_by_folder
+
+
+def is_fork_of_a_session_goodall_started(session_file: Path, goodall_started_ids: set[str]) -> bool:
+    """True when the transcript is a fork of a session goodall started, borne out by its own opening.
+
+    Reads the transcript's opening, so it is asked only when there are
+    sessions goodall started.
+    """
+    if not goodall_started_ids:
+        return False
+    agent_session = AgentSession(id=session_file.stem, folder=session_file.parent)
+    forked_from = claude_family.forked_from(agent_session)
+    if forked_from is None or forked_from not in goodall_started_ids:
+        return False
+    return claude_family.opens_as_goodall_run(agent_session)
 
 
 def goodall_started_session_ids(log_directory: Path | None) -> set[str] | Failure:
