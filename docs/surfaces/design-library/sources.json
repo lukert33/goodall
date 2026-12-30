@@ -6,7 +6,7 @@
  "scripts/design_library/canvas_screen.js": "08af83472290c4986f4e70912baabc14b84fe3e7f4686b29d603ab5c1bbec9af",
  "scripts/design_library/capture.mjs": "bb4805d59effe4e8b39bddc4a2014fd977e41a006187c01a629b68a460082ea9",
  "scripts/design_library/parts.html": "200b96bf5a081bdddf5b4c36e8216faef515bbd71c6bc9da8644646141e55229",
- "src/goodall/setup/teardown.py": "b19ab6d4bce9aa2234a75416650de1aa1d250d16b70eac3e2d45dcb82452fc85",
+ "src/goodall/setup/teardown.py": "de6b2d8a6a8b9fbcb1c0a256fdc52c3beecbe6c63ec00807becd667e93500654",
  "src/goodall/surfaces/activity_done_page.html": "0c7d8235aa7e31cbfec3f72c58251ecf1a9fe8300d1308d88df86f0f9a6560aa",
  "src/goodall/surfaces/activity_export.py": "63a78722c7119eee01733904474b8e13ad1f90eae05216033f66d27a6a40d8a2",
  "src/goodall/surfaces/activity_page.html": "5b80470b35ca5f26c24d51613b091c277f509741358477dd5c676f903035030c",

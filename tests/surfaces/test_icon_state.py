@@ -705,6 +705,31 @@ def test_icon_state_offers_the_update_when_the_check_found_a_newer_version(
     assert snapshot(account.root) == before
 
 
+def test_icon_state_offers_no_update_once_the_check_is_turned_off(
+    account: Account, installed_in_home_folder: None
+) -> None:
+    keep_update_check_answer(account, "0.2.0")
+    settings_file = account.config_directory / "local-settings.toml"
+    settings_file.write_text(settings_file.read_text() + "check_for_updates = false\n")
+
+    document = run_icon_state(account).document
+
+    assert document["update"] is None
+    assert document["enabled"]["update"] is False
+
+
+def test_icon_state_offers_no_update_when_the_check_setting_cannot_be_read(
+    account: Account, installed_in_home_folder: None
+) -> None:
+    keep_update_check_answer(account, "0.2.0")
+    settings_file = account.config_directory / "local-settings.toml"
+    settings_file.write_text(settings_file.read_text() + "check_for_updates = off\n")
+
+    document = run_icon_state(account).document
+
+    assert document["update"] is None
+
+
 def test_icon_state_offers_the_page_when_goodall_is_installed_for_every_account(
     account: Account, monkeypatch: pytest.MonkeyPatch
 ) -> None:

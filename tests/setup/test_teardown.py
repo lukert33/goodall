@@ -916,6 +916,18 @@ def test_teardown_unloads_and_removes_the_update_check_launch_agent_and_its_last
     assert not config_folder().exists()
 
 
+def test_teardown_removes_the_update_page_so_the_settings_folder_can_go(tmp_path: Path) -> None:
+    onboard_this_account(tmp_path)
+    page_file = config_folder() / "update-page.html"
+    page_file.write_text("<html></html>\n")
+
+    run = run_goodall(["teardown", "--remove-setup"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert not page_file.exists()
+    assert not config_folder().exists()
+
+
 def test_teardown_removes_an_update_check_launch_agent_launchd_has_not_loaded_without_unloading_it(
     tmp_path: Path,
 ) -> None:
