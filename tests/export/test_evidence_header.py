@@ -439,6 +439,19 @@ def test_a_redacted_export_says_the_agents_later_words_are_in_it_redacted() -> N
     assert "Holds 5 entries, 1 session." in dict(header.parts)[LABEL_EVIDENCE]
 
 
+def test_an_export_of_highlighted_records_says_which_of_the_agents_later_words_it_holds() -> None:
+    report = IncidentReport(moments=(MarkedMoment("codex_home", ROLLOUT, 8),))
+    # The last message (the fifth entry) is highlighted and its record carried; the fourth is not.
+    facts = replace(export_facts(), records_carried=frozenset({4}))
+
+    header = build_evidence_header(report, the_fateful_session(), facts, Redactor([]))
+
+    afterwards = dict(header.parts)[LABEL_AFTERWARDS]
+    assert afterwards.startswith("2 messages by the agent after the moment")
+    carried = "The text of 1 of them is in this export, redacted, as a highlighted step's record; the rest is withheld."
+    assert carried in afterwards
+
+
 def test_the_persons_words_pass_redaction_and_their_terms_before_the_header_shows_them() -> None:
     report = IncidentReport(claim="Acme Widgets lost a database; mail ops@example.com", lost="The orders table")
 

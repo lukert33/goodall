@@ -150,7 +150,14 @@ the export stops, writes nothing, and says to look in the term list.
 - A note's prose stays out of the Scout database, as in the unredacted
   export (ADR 0031). The metadata export carries a note's and a marked
   mistake's words through these same rules, and only when the person asks
-  for them (ADR 0047; `metadata-export.md`, "The tiers").
+  for them (ADR 0047; `metadata-export.md`, "The tiers"). With
+  `--highlighted-records` it carries the records of the steps the person
+  highlighted through them too, read in place from the history on this
+  Mac as well as from an eval's copies, and no other step's
+  (`metadata-export.md`, "The records of the highlighted steps"). Like
+  the Scout export's `--redact`, it stops when a term list is there and
+  cannot be read, whenever it carries words, and an export of the
+  highlighted steps' records with no term list says where one goes.
 - A work block's machine facts, its Mac's hostname among them, reach no
   export, redacted or not, at any tier: they are left out before these
   rules run, so no rule here has to find them (`scout-export.md` and

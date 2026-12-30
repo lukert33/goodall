@@ -82,7 +82,8 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
             "no prompt, reply, tool output, note, title, address or path. With --incident it opens with what you "
             "say happened, redacted, and with --notes-and-mistakes it also holds the annotations you "
-            "recorded at the time, redacted. With --since, --until or --repo it is a "
+            "recorded at the time, redacted; --highlighted-records adds the records of the steps you highlighted, "
+            "redacted. With --since, --until or --repo it is a "
             "preview of the Claude Code, Codex and Antigravity history on this Mac, read in place; otherwise it is "
             "this eval's timeline. The folder's README.md says what is in it and what it can still reveal."
         ),
@@ -146,6 +147,16 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     export_metadata.add_argument(
+        "--highlighted-records",
+        action="store_true",
+        help=(
+            "Also export the records of the steps the incident file's highlights cover, from every application: "
+            "each step's prompt, reply, reasoning, tool call or tool result, redacted, beside its entry. The "
+            "annotations recorded in the range come with them, as with --notes-and-mistakes. Every other step "
+            "stays metadata only. Needs --incident with at least one highlight."
+        ),
+    )
+    export_metadata.add_argument(
         "--activity",
         action="store_true",
         help=(
@@ -182,6 +193,7 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
         until=arguments.until,
         notes_and_mistakes=arguments.notes_and_mistakes,
         activity=arguments.activity,
+        highlighted_records=arguments.highlighted_records,
     )
     return run_export_metadata(context.terminal, context.runner, context.clock, metadata_request)
 

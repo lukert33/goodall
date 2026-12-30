@@ -1,8 +1,9 @@
 # The metadata export
 
 `goodall export metadata` writes a copy of a timeline that a person can
-share: it holds no text from their sessions, theirs or their agents'. It
-applies ADR 0017's release steps to the timeline
+share: it holds no text from their sessions, theirs or their agents', but
+in the tier that carries the redacted records of the steps they
+highlighted ("The tiers"). It applies ADR 0017's release steps to the timeline
 (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
@@ -19,6 +20,7 @@ first, by whose words it carries and when they were written:
 | --- | --- | --- |
 | Metadata, with what the person entered for the export | `--incident <file>`; on the setup page, "Metadata with export notes" | The metadata (the rules below), and first, in the evidence header (`evidence-header.md`), everything the person entered to make the export: what is claimed, the environment, what was harmed, and each highlight with its range, its context and its note. Redacted. No note (`goodall annotate`) and no marked mistake (`goodall mistake mark`) recorded at the time. |
 | The same, with the annotations recorded at the time | `--notes-and-mistakes`; on the setup page, "Metadata with export notes and contemporaneous notes you added during work blocks", offered only when the days chosen hold one | The tier above, and after the evidence header the words of each note and each marked mistake recorded with goodall in the range, redacted and labeled as written at the time (below). |
+| The same, with the records of the highlighted steps | `--highlighted-records`, with `--incident` and at least one highlight; named on the setup page "Redacted records of highlighted steps, metadata only for the rest of the selected range.", which does not offer it yet | The tier above, and for each step a highlight covers, from every application, its `record`: the part of its raw record that step is, redacted ("The records of the highlighted steps", below). Every other step is as the tiers below write it. |
 
 Without `--incident` and without `--notes-and-mistakes` the export holds
 no text anyone wrote, and its evidence header calls it "metadata only". The
@@ -36,9 +38,16 @@ recorded it, and the words do not say whose it was (the owner's review,
 2026-12-14). The flag, the answers file's value and the key in
 `timeline.json` keep the name `notes_and_mistakes`.
 
-Two more formats are named on the setup page and not built: "Redacted
-records of highlighted steps, metadata only for the rest of the selected
-range." and "A redacted record".
+`--highlighted-records` implies `--notes-and-mistakes`: each tier holds
+the one below it (ADR 0047's order), so an export of the highlighted
+steps' records also carries the annotations recorded in the range, and
+the summary in Terminal does not say that none were asked for. Without a
+highlight it exports nothing and is a usage error (exit 2) that says to
+give `--incident` a file with a `[[highlight]]`: the highlights choose
+the records, and with none the export would quietly hold no record.
+
+One more format is named on the setup page and not built: "A redacted
+record".
 
 ### Annotations: notes and mistakes recorded at the time
 
@@ -77,6 +86,146 @@ range." and "A redacted record".
 - **What it cannot promise.** Redaction replaces what its patterns find.
   A note may name a person, a file or a project, and the README says so
   beside the list of what is not in the export.
+
+### The records of the highlighted steps
+
+New in rules version 16 (Beads `goodall-5rj.6`, the format the owner named
+on 2026-12-13 in `goodall-q55e`). With `--highlighted-records` the export
+carries the words of the steps the person highlighted, redacted, and keeps
+the rest of the range as metadata. The code that finds a step's record is
+`src/goodall/attribution/step_records.py`, which only reads.
+
+1. **Which steps.** Those `highlighted_entries` counts ("The context
+   window"), in the sessions the highlights name: a highlight of one step
+   carries that step's record; a range covers every entry, from every
+   application, from its first step's time to its last's, and carries the
+   records of those in the agent session of its first step or of its last
+   (with that session's subagents). A range's stretch of time can hold the
+   steps of another session working in parallel, perhaps in another
+   project: those are counted, and stay metadata only, with `record` set
+   to `null`, and the evidence header says how many (the coordinator's
+   default on `goodall-5rj.6`, 2026-12-17). Each record is carried once.
+2. **What a step's record is.** The part of its raw record that the entry
+   stands for. For a Claude Code line, the content block the entry is (a
+   reply's words, the agent's reasoning, a tool call with its input, a
+   tool's result), or the line's whole `message.content` when the entry is
+   the line (a typed prompt, an interruption), or a prompt the person
+   queued while the agent was busy, from its `attachment`. No other
+   attachment is carried: Claude Code also writes attachments for a
+   CLAUDE.md it read, a file's contents and a task's output, which are
+   not a step's words. For a Codex line, the item of the payload's `content` the
+   entry is, or else the whole `payload`. For an Antigravity step, the
+   step. Its words are carried as they were written, the harness's own
+   (a reminder it put in a prompt) included, because they are the record.
+3. **What is carried, and what is not.** The line around the part is
+   never read into the export: the folder the session worked in, its
+   branch, its session id, the line's own id and time, and Claude Code's
+   second copy of a tool's output (`toolUseResult`). Inside the part, only
+   the keys goodall names for its kind are carried (`CARRIED` in
+   `step_records.py`), and every other key stays on the Mac, so a key a
+   later version of an agent app adds is not exported until someone
+   chooses to carry it:
+
+   | Kind of part | Keys carried |
+   | --- | --- |
+   | Claude Code: a reply's words, reasoning | `type`, and `text` or `thinking` |
+   | Claude Code: a tool call | `type`, `input` |
+   | Claude Code: a tool's result | `type`, `content` (each block of it by this table, or a dictionary of the tool's own, with no `type`, as its JSON text), `is_error` |
+   | Claude Code: a queued prompt | `type`, `prompt` (each block of it by this table) |
+   | Codex: a message | `type`, `role`, `content` (each item: `type`, `text`) |
+   | Codex: reasoning | `type`, `summary` and `content` (each item: `type`, `text`) |
+   | Codex: a tool call | `type`, and `arguments`, or `input` and `status` |
+   | Codex: a tool's output | `type`, `output` (a text, each item: `type`, `text`, or a dictionary of the tool's own, with no `type`, as its JSON text) |
+   | Codex: a shell call | `type`, `action` (of it: `type`, `command`), `status` |
+   | Antigravity: a step | `source`, `type`, `status`, `content`, `thinking`, `tool_calls` (each: `args`) |
+   | Any other kind | `type` |
+
+   So what is not carried includes the record's ids and pointers (`id`,
+   `uuid`, `tool_use_id`, `call_id`, `source_uuid`, Codex's
+   `internal_chat_message_metadata_passthrough` with its turn id and
+   time), a `signature` or `encrypted_content`, which are not words, a
+   tool's own name wherever the format puts it (`name`, a tool
+   reference's `tool_name`, Codex's `namespace`, an Antigravity tool
+   call's `name`: the entry already gives the tool from goodall's list,
+   and an MCP server's name is in the raw one), and every time to the
+   second (`created_at`, `timestamp`, `step_index`). A tool call's input
+   and a tool's own output are carried whole, every key in them, since
+   they are the agent's and the tool's words: a `name` inside a tool's
+   input is whatever the agent meant by it. A tool's output that is a
+   dictionary of its own, where the format has a text or a list of parts,
+   is carried as its JSON text, so every word of it, an `id`'s value
+   included, passes the redaction below as one text.
+4. **Redacted.** Every text in the record, and every key of a dictionary
+   in it (a tool's input can be keyed by a file's name), passes redaction
+   policy version 0 (`redaction-rules.md`), with the record repo's term
+   list: for an eval's export, this eval's; for a preview, the one this
+   account's local settings name, when there is one. A term list that is
+   there and cannot be read as text stops the export before anything is
+   written (`term_list_unreadable`, the failure `goodall export scout
+   --redact` gives), here and wherever the export carries words: with
+   `--incident` or `--notes-and-mistakes` too. With no term list, the
+   export runs, and Terminal says where one goes ("There is no term list
+   at <file>, so no names were replaced."), or that no record repo is set
+   up to hold one. For a preview, local settings that are not there mean
+   no record repo; local settings that are there and cannot be read or
+   checked stop an export that carries words, with the failure that says
+   what to fix in them, since the record repo they name may hold a term
+   list. `--json` gives `term_list`: the term list's path when the words
+   passed one, or `null` when they passed none (no words leave, no record
+   repo, or no file). One redactor serves
+   the whole export, so a value is the same placeholder in the evidence
+   header, the annotations and the records. Two keys of one dictionary
+   that redact to the same text (`Zebra.txt` and `zebra.txt`, with "Zebra"
+   in the term list) both keep their values: the second key gets a number
+   after it, `[TERM_1].txt (2)`.
+5. **Where it is read.** Where the timeline read it: the log directory's
+   copies for an eval, and Claude Code's projects folder, Codex's folders
+   and `~/.gemini`, in place, for a preview of the history, which reads
+   only, as backfilling does. The raw records are never changed.
+6. **What carries none.** ActivityWatch's events hold window titles and
+   page addresses, which never leave (ADR 0016), and the record repo's
+   notes and mistakes leave only as the annotations above, so their
+   entries carry no record. A compaction carries none: a Codex
+   `compacted` line and a Claude Code compaction summary retell or replay
+   the steps before them, prompts and replies included, and a highlight
+   of the compaction does not choose those steps. Nor does a copy of
+   another session's step (a forked Claude session's copies, a Codex
+   subagent's replay of its parent's history). A highlighted step whose record cannot be
+   found (its file moved, or its line gone) carries none either; a file
+   that cannot be read is counted in a warning, never named. A record is
+   found by its line's number, so the line must still be the one the
+   entry came from: its time (`timestamp`, or an Antigravity step's
+   `created_at`) must be the entry's. A line with another time carries no
+   record, and the lines are counted in a warning
+   (`metadata_export_highlighted_lines_changed`), never named.
+7. **Where it goes.** In `timeline.json`, each highlighted entry gets
+   `record` after its other keys: the redacted part, a text, a list or a
+   dictionary as the record holds it, or `null` when the export does not
+   carry its words (rules 1, 6 and the line check above). No other entry
+   has the key. The README says what `null` means, in a paragraph of its
+   own: "A highlighted step has `record` set to null when this export
+   does not carry its words: a step of another session that a highlight's
+   stretch of time covers, which stays metadata only; a compaction, whose
+   words retell other steps; a copy of another session's step; an
+   attachment Claude Code added to a session (a CLAUDE.md it read, a
+   file's contents, a task's output), unless it is a prompt you queued
+   while the agent was busy; a step from ActivityWatch, or one of your
+   notes or marked mistakes, whose words never leave this way; and a step
+   whose raw record could not be read, or has changed since goodall's
+   timeline read it. No step outside the highlights has a `record`." The
+   README gives that paragraph whenever `--highlighted-records` was asked
+   for, even when no highlighted step has a record. `--json` gives `counts.highlighted_records`, how many
+   highlighted entries carry a record (0 when none were asked for). The
+   evidence header names the tier by what it holds (`evidence-header.md`,
+   rule 12): an export asked for the records with none to carry is the
+   tier below's, and Terminal says so ("None of the highlighted steps has
+   a record goodall could read, so this export holds no record."). The
+   README says what a record is, and says what is not in the export of the
+   steps outside the highlights only.
+8. **What it cannot promise.** Redaction replaces what its patterns find.
+   A record may name a person, a customer, a file or a project, and a
+   tool's result may hold a whole file. The README says so beside the
+   list of what is not in the export.
 
 ## What it reads
 
@@ -265,7 +414,9 @@ block, and what they did in an application it does not list.
   then `evidence` (the evidence header's parts), `notes_and_mistakes`
   when the export holds any ("The tiers"), `activity` when a preview
   holds the person's own activity ("The person's own activity"),
-  `work_blocks`, `projects`, `sessions` and `entries`.
+  `work_blocks`, `projects`, `sessions` and `entries`, a highlighted
+  entry with its `record` in the tier that carries one ("The records of
+  the highlighted steps").
 - `README.md`: the evidence header first (`evidence-header.md`), which
   holds what the person entered for the export; then the notes and
   mistakes recorded at the time, when the export holds any; then which
@@ -291,8 +442,10 @@ to its last's. Each entry is counted once. `--json` gives the same count
 as `counts.highlighted_entries` (0 with no highlights), and the summary
 in Terminal says it beside the count of all steps. Nothing warns of a
 window any more, and the evidence header no longer counts what was
-"left out" outside it. The context will matter again for the middle
-format, which is to redact the records of the highlighted steps only.
+"left out" outside it. From rules version 16 the steps it counts are the
+ones whose records the tier of the highlighted steps' records carries
+("The records of the highlighted steps"). A highlight's context window
+still chooses none: it marks the steps to look at around it.
 
 What versions 8 and 9 did, for an export made by them:
 
@@ -361,8 +514,9 @@ are.
 5. **An entry keeps only these**: `started_at`, `duration_seconds`,
    `actor`, `kind`, `category`, `tool`, `application`, `outcome`,
    `in_subagent`, `source`, `source_application`, and its `session`,
-   `project` and `work_block`. A work block keeps `started_at`, `ended_at`,
-   `end_state` and (new in rules version 15, Beads `goodall-h78k`)
+   `project` and `work_block`, and, from version 16, in the tier that
+   carries them, a highlighted step's `record`. A work block keeps
+   `started_at`, `ended_at`, `end_state` and (new in rules version 15, Beads `goodall-h78k`)
    `account_mode`: `dedicated` or `mixed`, the account mode it was
    recorded in (ADR 0021), so a reader can tell a work block recorded in a
    person's own account from one recorded in an eval account used for
@@ -377,7 +531,8 @@ are.
    lists. One value off its list refuses the whole export, and the
    failure names the column, never the value. A note's or a mistake's
    `kind`, `actor` and `work_block` are checked the same way; its `text`
-   is the one value that is not from a list, and it has passed redaction.
+   is a value that is not from a list, and it has passed redaction, as a
+   highlighted step's `record` has.
 
 ## What it cannot promise
 

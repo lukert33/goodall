@@ -92,6 +92,17 @@ Decisions a reader would otherwise reverse-engineer:
   left the list of what is withheld. The export that makes the header
   gives the level and the sentences (goodall.export.metadata_export,
   evidence_header_of), from the SHARING_LEVEL_ values here.
+- The tier of the highlighted steps' records (goodall-5rj.6, rules
+  version 9) carries the agent's words for the steps a highlight covers,
+  redacted, and only those. Part 9 names it by what it holds, and part 8,
+  which counts the agent's messages after the moment, says how many of
+  them are among those records (`ExportFacts.records_carried`), since the
+  rest are still withheld. Which entries the highlights cover is decided
+  here once (highlighted_entry_indexes), for the count part 9 gives and
+  for the records the export carries, so the two always agree. Of those,
+  the export carries the records of the sessions a highlight names by its
+  first or last step only (highlighted_entry_indexes_in_named_sessions),
+  and part 9 says how many it leaves as metadata.
 - Standard library only, so it can be read and tested without Scout.
 """
 
@@ -107,7 +118,7 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "8"
+EVIDENCE_HEADER_RULES_VERSION = "9"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this). Version 2
@@ -188,6 +199,16 @@ SHARING_LEVEL_WITH_ENTERED_AND_RECORDED = (
     "metadata, with what the person entered for this export and the annotations they recorded at the time"
 )
 SHARING_LEVEL_WITH_RECORDED_ALONE = "metadata, with the annotations the person recorded at the time"
+# The tier above (goodall-5rj.6, rules version 9): the records of the
+# highlighted steps, redacted. A highlight is something the person entered,
+# so this tier always holds what they entered too.
+SHARING_LEVEL_WITH_ENTERED_AND_HIGHLIGHTED_RECORDS = (
+    "metadata, with what the person entered for this export and the records of the highlighted steps"
+)
+SHARING_LEVEL_WITH_ENTERED_RECORDED_AND_HIGHLIGHTED_RECORDS = (
+    "metadata, with what the person entered for this export, the annotations they recorded at the time, and the "
+    "records of the highlighted steps"
+)
 
 # The labels of the ten parts, in order, as the terminal and the README show them.
 LABEL_CLAIMED = "Claimed"
@@ -354,6 +375,9 @@ class ExportFacts:
     - `of_history` is true for an export of the agent history on one Mac,
       with no eval: its header is worded for a person (the module's
       docstring says how).
+    - `records_carried` are the places, in the header's entries, of the
+      entries whose record the export carries, redacted: the highlighted
+      steps', in the tier that holds them. Empty otherwise.
     """
 
     sharing_level: str
@@ -365,6 +389,7 @@ class ExportFacts:
     rule_versions: dict[str, str]
     built_at: datetime
     of_history: bool = False
+    records_carried: frozenset[int] = frozenset()
 
 
 @dataclass
@@ -374,7 +399,7 @@ class EvidenceHeader:
     `holds_persons_words` is true when a part quotes words the person gave
     in their incident file, so an export can say it holds that text.
     `highlighted_entries` is how many of the exported entries the
-    incident file's highlights cover (highlighted_entries_of).
+    incident file's highlights cover (highlighted_entry_indexes).
     """
 
     parts: list[tuple[str, str]]
@@ -763,7 +788,7 @@ def build_evidence_header(
 
     of_history = facts.of_history
     header.parts.append((LABEL_CLAIMED, persons_words(report.claim, redactor, of_history)))
-    header.highlighted_entries = highlighted_entries_of(found_highlights, header_entries)
+    header.highlighted_entries = len(covered_by_highlights(found_highlights, header_entries))
     if found_highlights:
         header.parts.append((LABEL_WHEN, highlights_when_text(report, found_highlights, header_entries, shown)))
     else:
@@ -807,8 +832,58 @@ class FoundHighlight:
         return self.highlight.last is None or self.first == self.last
 
 
-def highlighted_entries_of(found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry]) -> int:
-    """How many exported entries the highlights cover: each from its first step to its last, counted once.
+def highlighted_entry_indexes(
+    report: IncidentReport | None, header_entries: list[HeaderEntry], folders: dict[str, list[Path]] | None = None
+) -> list[int]:
+    """The places, in `header_entries`, of the entries the report's highlights cover, in order.
+
+    The metadata export carries the records of these entries in the tier
+    that holds them; build_evidence_header counts the same ones.
+    """
+    return sorted(covered_by_highlights(found_highlights_of(report, header_entries, folders), header_entries))
+
+
+def highlighted_entry_indexes_in_named_sessions(
+    report: IncidentReport | None, header_entries: list[HeaderEntry], folders: dict[str, list[Path]] | None = None
+) -> set[int]:
+    """The places of the highlighted entries in a session a highlight names by its first or last step.
+
+    A range covers every application's steps in its stretch of time
+    (covered_by_highlights), so it can cover the steps of a session working
+    in parallel, in another project. Counting them is harmless; carrying
+    their words is not, so the metadata export carries the records of
+    these entries only (the coordinator's default on goodall-5rj.6). A
+    highlight of one step names that step, whatever its session.
+    """
+    named: set[int] = set()
+    for found in found_highlights_of(report, header_entries, folders):
+        if found.first is None or found.last is None:
+            continue
+        sessions = {found.first.session, found.last.session} - {None}
+        for index in covered_by_highlights([found], header_entries):
+            if found.is_one_step() or header_entries[index].session in sessions:
+                named.add(index)
+    return named
+
+
+def found_highlights_of(
+    report: IncidentReport | None, header_entries: list[HeaderEntry], folders: dict[str, list[Path]] | None
+) -> list[FoundHighlight]:
+    """Each of the report's highlights, with the exported entries at its first and last step."""
+    if report is None:
+        return []
+    found_highlights = []
+    for highlight in report.highlights:
+        first = exported_entry_at(highlight.first, header_entries, folders)
+        last = first
+        if highlight.last is not None:
+            last = exported_entry_at(highlight.last, header_entries, folders)
+        found_highlights.append(FoundHighlight(highlight, first, last))
+    return found_highlights
+
+
+def covered_by_highlights(found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry]) -> set[int]:
+    """The places of the exported entries the highlights cover: each from its first step to its last, once each.
 
     A highlight of one step covers that step. For a range, every
     application's entries between its first and last step's times count, because a
@@ -829,7 +904,7 @@ def highlighted_entries_of(found_highlights: list[FoundHighlight], header_entrie
         for index, header_entry in enumerate(header_entries):
             if earlier_at <= header_entry.entry.started_at <= later_at:
                 covered.add(index)
-    return len(covered)
+    return covered
 
 
 def exported_entry_at(
@@ -1209,12 +1284,15 @@ def afterwards_text(marked: list[HeaderEntry], header_entries: list[HeaderEntry]
         return f"{NOT_RECORDED}: with no moment marked, there is no after."
     last_marked = marked[-1]
     count = 0
-    for header_entry in header_entries:
+    carried = 0
+    for index, header_entry in enumerate(header_entries):
         entry = header_entry.entry
         if entry.started_at <= last_marked.entry.started_at or header_entry.session != last_marked.session:
             continue
         if entry.actor == "ai" and entry.kind == "message_text":
             count += 1
+            if index in facts.records_carried:
+                carried += 1
     if count == 0:
         return "no message by the agent after the moment, in the same session."
     if count == 1:
@@ -1226,6 +1304,14 @@ def afterwards_text(marked: list[HeaderEntry], header_entries: list[HeaderEntry]
     where = f"{its} text is withheld: this export holds none."
     if facts.holds_agent_text:
         where = f"{its} text is in this export, redacted."
+    elif carried == count:
+        as_what = "the record of a highlighted step" if count == 1 else "the records of highlighted steps"
+        where = f"{its} text is in this export, redacted, as {as_what}."
+    elif carried > 0:
+        where = (
+            f"The text of {carried} of them is in this export, redacted, as a highlighted step's record; the rest "
+            "is withheld."
+        )
     return f"{counted} written after the fact, not a log of why it acted. {where}"
 
 
