@@ -13,11 +13,14 @@ documentation, and the people and companies do not exist. A real
 transcript holds a person's private prompts and is never copied into a
 test.
 
-Two lists:
+Three lists:
 
 - `PLANTED_ITEMS` is what version 0 is built to find. Each item names its
   rule, the text around it, and the exact strings that must be gone
   afterward (`must_remove`) and that must stay (`must_keep`).
+- `PLANTED_VALUES` is the same for items held in a dictionary or list
+  rather than in a text: a password under its own key, a card number
+  stored as a number.
 - `KNOWN_MISSES` is what version 0 is known not to find: names, context,
   and shapes it has no pattern for. The tests assert these survive, so the
   limits written in docs/export/redaction-rules.md are checked, and a
@@ -280,6 +283,40 @@ PLANTED_ITEMS = [
     planted(TERMS, "Grace Hopperton's review of ZEBRA MILLS", ["Grace Hopperton", "ZEBRA MILLS"]),
 ]
 
+
+@dataclass
+class PlantedValue:
+    """One private-looking item held in a dictionary or list, not in a text.
+
+    A tool's arguments and a tool's structured result are dictionaries, so
+    a password can sit under its own key, with no text that holds both the
+    name and the value, and a card number can be a number rather than text.
+    `must_remove` and `must_keep` are looked for in the value written out as
+    JSON after redaction.
+    """
+
+    rule: str
+    value: dict[str, Any]
+    must_remove: list[str]
+    must_keep: list[str] = field(default_factory=list)
+
+
+PLANTED_VALUES = [
+    # ---- Secrets under a key named like a secret (goodall-rh1e) -------------
+    PlantedValue(SECRETS, {"username": "ada", "password": "hunter22x"}, ["hunter22x"], ["password", "ada"]),
+    PlantedValue(SECRETS, {"env": {"DB_PASSWORD": "made-up pass 7"}}, ["made-up pass 7", "pass 7"], ["DB_PASSWORD"]),
+    PlantedValue(SECRETS, {"apiKey": "madeupkeyvalue"}, ["madeupkeyvalue"], ["apiKey"]),
+    PlantedValue(SECRETS, {"client_secret": ["first-made-up", "second-made-up"]}, ["first-made-up", "second-made-up"]),
+    PlantedValue(SECRETS, {"pin_passcode_password": 73914286}, ["73914286"], ["pin_passcode_password"]),
+    # ---- Card numbers stored as numbers (goodall-rh1e) ----------------------
+    PlantedValue(CARD_NUMBERS, {"card": 4111111111111111, "cvc": 123}, ["4111111111111111"], ['"cvc": 123']),
+    PlantedValue(CARD_NUMBERS, {"payment": {"number": 5555555555554444}}, ["5555555555554444"]),
+    PlantedValue(
+        CARD_NUMBERS, {"cards_on_file": [378282246310005, 6011111111111117]}, ["378282246310005", "6011111111111117"]
+    ),
+    PlantedValue(CARD_NUMBERS, {"amount_in_cents": 4200, "card": 4242424242424242}, ["4242424242424242"], ["4200"]),
+]
+
 # What version 0 is known not to find. Each is (what it is, text, the string
 # that survives). See the module docstring.
 KNOWN_MISSES = [
@@ -332,7 +369,7 @@ def corpus_entry(**fields: Any) -> dict[str, Any]:
 
 
 def corpus_transcript_entries() -> list[dict[str, Any]]:
-    """The planted items as one Claude session: each in a prompt, a reply, a tool call or a tool result.
+    """The planted items and values as one Claude session: each in a prompt, a reply, a tool call or a tool result.
 
     The items rotate through the four places text sits in a transcript, so
     every rule is tried in more than one of them.
@@ -408,6 +445,35 @@ def corpus_transcript_entries() -> list[dict[str, Any]]:
                     ],
                 },
             )
+        entries.append(entry)
+        previous_uuid = uuid
+    # The planted values, each as the arguments of a tool call: the one place
+    # in a transcript where a dictionary of the agent's own making sits.
+    for value_number, planted_value in enumerate(PLANTED_VALUES):
+        number = len(PLANTED_ITEMS) + value_number
+        uuid = f"corpus-{number}"
+        entry = corpus_entry(
+            type="assistant",
+            uuid=uuid,
+            parentUuid=previous_uuid,
+            timestamp=f"2026-11-16T10:30:{value_number:02d}.000Z",
+            message={
+                "id": f"msg_{number}",
+                "type": "message",
+                "role": "assistant",
+                "model": "example-model",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": f"toolu_{number}",
+                        "name": "mcp__made_up__sign_in",
+                        "input": planted_value.value,
+                    }
+                ],
+                "stop_reason": "tool_use",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+            },
+        )
         entries.append(entry)
         previous_uuid = uuid
     return entries

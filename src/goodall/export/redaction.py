@@ -261,6 +261,11 @@ NAMED_SECRET_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# A dictionary key named like a secret, for a value that sits under its own
+# key rather than beside its name in one text (`{"password": "..."}` in a
+# tool's arguments). The same names as the rule above.
+SECRET_KEY_PATTERN = re.compile(r"[A-Za-z0-9_.\-]*(?:" + SECRET_NAME_WORDS + r")[A-Za-z0-9_\-]*", re.IGNORECASE)
+
 # The shortest value the rule above replaces. Shorter values are nearly
 # always settings (`token: true`, `max_tokens = 4096`), and a password that
 # short is rare.
@@ -430,9 +435,13 @@ class Redactor:
         """A copy of `value` with every text inside it redacted.
 
         `value` is what a transcript is made of: dictionaries, lists, texts,
-        and numbers and other values that are returned as they are. `key` is
+        numbers, and other values that are returned as they are. `key` is
         the dictionary key the value sits under, if any; a list's items sit
-        under the list's key. Dictionary keys themselves are not redacted.
+        under the list's key. Dictionary keys themselves are not redacted,
+        but they are read: a text or whole number under a key named like a
+        secret is replaced whole, because no text holds both the name and
+        the value. A whole number is also replaced when it is a card number
+        (`redact_whole_number`); other numbers are kept.
 
         `fixed_words` maps a key to the words the transcript's format allows
         under it. A text that is exactly one of its key's words is kept
@@ -451,7 +460,11 @@ class Redactor:
                 return value
             if key in timestamp_keys and is_a_timestamp(value):
                 return value
+            if key is not None and is_a_named_secret(key, value):
+                return self.secret(value, NAMED_LIKE_A_SECRET).text
             return self.redact_text(value, guess_random_looking=not is_id_key(key))
+        if isinstance(value, int) and not isinstance(value, bool):
+            return self.redact_whole_number(value, key)
         if isinstance(value, dict):
             redacted_dictionary = {}
             for item_key, item in value.items():
@@ -469,6 +482,25 @@ class Redactor:
                 redacted_items.append(self.redact_value(item, key, fixed_words, timestamp_keys))
             return tuple(redacted_items)
         return value
+
+    def redact_whole_number(self, number: int, key: str | None) -> int | str:
+        """`number` as it is, or a placeholder text in its place when it is a secret or a card number.
+
+        A number in a text is read by the rules for text; one stored as a
+        number is read here. A card number can be stored as a number, and so
+        can a numeric password under a key named like a secret. The
+        placeholder is a text, so the value changes type: a field that must
+        hold a number and holds one of these is broken by redaction, which
+        is the safer way to be wrong.
+        """
+        digits = str(number)
+        if key is not None and is_a_named_secret(key, digits):
+            return self.secret(digits, NAMED_LIKE_A_SECRET).text
+        if number < 0 or not SHORTEST_CARD_NUMBER <= len(digits) <= LONGEST_CARD_NUMBER:
+            return number
+        if passes_card_check(digits):
+            return self.numbered(CARD_NUMBERS, digits).text
+        return number
 
     def redact_text(self, text: str, guess_random_looking: bool = True) -> str:
         """`text` with everything the rules find replaced by placeholders.
@@ -734,6 +766,24 @@ def is_id_key(key: str | None) -> bool:
     if key is None:
         return False
     return key in ID_KEYS or key.endswith(ID_KEY_ENDINGS)
+
+
+def is_a_named_secret(key: str, value: str) -> bool:
+    """True when `value`, sitting under the dictionary key `key`, is taken for a secret by its name.
+
+    The same limits as `Redactor.replace_named_secret`, which finds a name
+    and its value in one text: a value shorter than SHORTEST_NAMED_SECRET
+    is a setting, and digits under a name with "token" in it are a count.
+    The whole value is replaced, not part of it, because nothing in it
+    tells where a password would end.
+    """
+    if SECRET_KEY_PATTERN.fullmatch(key) is None:
+        return False
+    if len(value) < SHORTEST_NAMED_SECRET:
+        return False
+    if value.isdigit() and "token" in key.lower():
+        return False
+    return True
 
 
 def digits_of(text: str) -> str:

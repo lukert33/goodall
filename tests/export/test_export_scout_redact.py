@@ -19,6 +19,7 @@ from redaction_corpus import (
     ALL_RULES,
     CORPUS_SESSION,
     PLANTED_ITEMS,
+    PLANTED_VALUES,
     SECRETS,
     TERM_LIST_TEXT,
     corpus_transcript_entries,
@@ -95,6 +96,10 @@ def test_no_planted_item_of_any_rule_is_in_the_redacted_database(corpus_eval: Pr
             # inside a text is written with a backslash.
             if private in everything or json.dumps(private)[1:-1] in everything:
                 missed[item.rule].append(item.text)
+    for planted_value in PLANTED_VALUES:
+        for private in planted_value.must_remove:
+            if private in everything:
+                missed[planted_value.rule].append(private)
     assert missed[SECRETS] == []
     assert missed == {rule: [] for rule in ALL_RULES}
 
@@ -106,6 +111,8 @@ def test_the_corpus_is_in_the_unredacted_export_so_the_test_above_means_somethin
     everything = everything_in(corpus_eval.default_database)
     assert "grace.hopperton@example.com" in everything
     assert "sk-ant-api03-madeUpKeyForTests0123456789abcdefGHIJ" in everything
+    assert "hunter22x" in everything
+    assert "4111111111111111" in everything
 
 
 @needs_scout
