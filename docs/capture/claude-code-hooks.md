@@ -212,8 +212,10 @@ id, or one that is not a session id). In that case goodall:
 - shows you one sentence inside Claude Code, through the hook's JSON
   `systemMessage`, saying the prompt was sent but not linked and to tell the
   researcher; and
-- warns once in the next `goodall status`, `goodall start` or `goodall stop`,
-  then files the note in `hook-problems/reported/`.
+- warns once in the next `goodall status`, `goodall start`, `goodall stop`
+  or `goodall pause` whose output a person reads, then files the note in
+  `hook-problems/reported/`. One the menu bar icon runs, or one run with
+  `--background`, leaves the note for the next.
 
 The Claude session is still copied when the work block ends, because it has
 a record inside the work block. Listing it in the work block's record

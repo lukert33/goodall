@@ -195,7 +195,14 @@ def run_start(
     # wanted can be taken once goodall has opened it.
     activitywatch_recording = make_sure_activitywatch_runs(terminal, runner, eval_reading)
     now = clock()
-    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder, read_by_person=background is None)
+    settling = settle(
+        runner,
+        eval_reading,
+        now,
+        timeline_builder=timeline_builder,
+        take_hook_problems=background is None,
+        read_by_person=background is None,
+    )
     show_settling(terminal, settling)
     # Read again: settling forgets a pause left behind by a work block that
     # was still running, and the new work block must not name that one.
@@ -501,7 +508,14 @@ def run_stop(
         return exit_codes.ERROR
     log_directory = eval_reading.local_settings.log_directory.path
     now = clock()
-    settling = settle(runner, eval_reading, now, copy_activitywatch_now=False, read_by_person=background is None)
+    settling = settle(
+        runner,
+        eval_reading,
+        now,
+        copy_activitywatch_now=False,
+        take_hook_problems=background is None,
+        read_by_person=background is None,
+    )
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is None:
@@ -607,7 +621,14 @@ def run_pause(
     # Read before settling, which closes a forgotten work block: that is
     # then the one this pause is for.
     marker_before_settling = work_blocks.read_marker(log_directory)
-    settling = settle(runner, eval_reading, now, copy_activitywatch_now=False, read_by_person=background is None)
+    settling = settle(
+        runner,
+        eval_reading,
+        now,
+        copy_activitywatch_now=False,
+        take_hook_problems=background is None,
+        read_by_person=background is None,
+    )
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is not None:
@@ -1047,9 +1068,12 @@ def settle(
        `copy_activitywatch_now=False`, because it takes that copy itself
        after ending the work block.
     5. What hooks noted they could not do is taken, to be reported once,
-       unless `take_hook_problems` is False: `goodall check-time-limit`
-       and `keep-recording`, whose output nobody reads, leave it for a
-       command a person reads.
+       unless `take_hook_problems` is False or the menu bar icon ran this
+       goodall. A command whose output nobody reads leaves it for one a
+       person reads: `goodall check-time-limit`, `keep-recording`, and a
+       start, stop or pause with --background pass False, and the icon
+       drops what goodall prints (goodall-lk3p). `goodall status --json`
+       does take it, because it lists the report in its warnings.
     6. With `hold_closings` (goodall check-time-limit), what this settling
        would say about a work block it closes, its paragraph and its
        timeline's warnings, is held for the next command a person reads
@@ -1115,7 +1139,7 @@ def settle(
         active_work_block_id = active.id
     telemetry_receivers.stop_receivers_left_running(runner, log_directory, active_work_block_id, now)
     noted_hook_problems = None
-    if take_hook_problems:
+    if take_hook_problems and not held_closings.was_run_by_menu_bar_icon():
         noted_hook_problems = hook_problems.take_hook_problems(log_directory, now)
     activitywatch = activitywatch_copies.CopyResult()
     if copy_activitywatch_now:

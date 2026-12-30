@@ -1,7 +1,7 @@
 """A note, in the log directory, of each time a Claude Code hook could not do its whole job.
 
 `goodall hook` (goodall.capture.hook) calls `record_hook_problem`; `goodall start`,
-`stop` and `status` call `take_hook_problems` while they settle
+`stop`, `pause` and `status` call `take_hook_problems` while they settle
 (goodall.capture.work_block_commands), so the person is told once, then the note is
 filed away. This module is on the hook path, so it imports only the standard
 library (ADR 0005) and starts no program.
