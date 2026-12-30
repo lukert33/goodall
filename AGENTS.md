@@ -40,22 +40,28 @@ contributor.
   lasting role it works from (ADR 0032, and "Developing goodall" in
   `GLOSSARY.md`). `docs/seats/` holds each seat's charter.
   - In Claude Code a hook (`.claude/hooks/seat_wake.py`) tells you at the
-    start which seat you hold, or lists the seats and how to take one. To
+    start which seat you hold, or that you are consulting. A session
+    started without `GOODALL_SEAT` is a consulting session (ADR 0042): it
+    takes no seat, whatever it is asked to do, until the owner says to. To
     launch a session as a seat, start it with `GOODALL_SEAT=<key>` set. In
-    another tool, run `python3 tools/seat.py roster`, then
+    another tool, a session the owner has told to take a named seat runs
     `python3 tools/seat.py wake <key> --session <id>` with any text that
-    stays the same for the length of your agent session.
-    Take a seat when you are about to change the repository (edit, commit,
-    take an issue), not to run `factory.py` or `seat.py` for the owner or
-    to answer a question: a session used only as an interface to those
-    commands holds no seat, and hands one off if it took one by mistake.
+    stays the same for the length of your agent session; the roster is
+    `python3 tools/seat.py roster`, and
+    `python3 tools/seat.py read <key>` loads a seat's context without
+    taking it.
+    A session used as an interface to `factory.py` or `seat.py`, or only to
+    answer a question, holds no seat, and hands one off if it took one by
+    mistake.
   - The **coordinator** (ADR 0045) is a session the owner starts that holds
     no seat and is not consulting: it acts within the limits that ADR sets,
     and signs its commits `Seat: Coordinator (coordinator)`.
   - A **consulting session** (ADR 0040) also holds no seat, and the interface
     session above is one: it reads, reports, discusses and files issues,
     makes no commits and writes no handoff note. It labels what it files `seat:<key>` and
-    `filed-by-consulting`, and leaves the assignee empty.
+    `filed-by-consulting`, and leaves the assignee empty. Its first duty is
+    keeping Beads current; a comment it writes on a seat's issue begins with
+    the line `**Consulting session:**`.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
     is its assignee.

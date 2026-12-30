@@ -520,19 +520,32 @@ def test_a_session_that_comes_back_to_a_seat_someone_else_now_holds_is_shown_the
 
     assert result.returncode == 0, result.stderr
     assert "# The capture seat" not in result.stdout
-    assert "This one holds none yet" in result.stdout
+    assert "This session is consulting" in result.stdout
 
 
-def test_the_start_text_says_running_factory_or_seat_commands_for_the_owner_takes_no_seat(
+def test_a_session_started_without_a_seat_key_is_told_it_is_consulting_and_what_that_allows(
     workspace: Workspace,
 ) -> None:
+    """ADR 0042: no GOODALL_SEAT means consulting, so the text does not tell it to take a seat (goodall-al93)."""
     result = workspace.seat("session-start", "--session", "session-one")
 
     assert result.returncode == 0, result.stderr
+    assert "This session is consulting (ADR 0040)" in result.stdout
+    assert "makes no commits" in result.stdout
+    assert "**Consulting session:**" in result.stdout
+    assert "`seat:<key>`" in result.stdout
+    assert "`filed-by-consulting`" in result.stdout
+    assert "seat.py read <key>" in result.stdout
     assert "`factory.py` or `seat.py` for the owner" in result.stdout
-    assert "takes no seat" in result.stdout
-    assert "about to change the repository" in result.stdout
-    assert "When the person's first prompt arrives" not in result.stdout
+    assert "Take a seat only when" not in result.stdout
+
+
+def test_the_consulting_text_says_how_the_owner_opens_an_implementing_session(workspace: Workspace) -> None:
+    result = workspace.seat("session-start", "--session", "session-one")
+
+    assert "GOODALL_SEAT=<key>" in result.stdout
+    assert "seat.py wake <key> --session session-one" in result.stdout
+    assert "the owner" in result.stdout
 
 
 def test_a_session_does_not_get_back_a_seat_the_owner_released_by_hand(workspace: Workspace) -> None:

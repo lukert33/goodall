@@ -14,8 +14,9 @@ session and again after a resume, a `/clear` or a compaction.
 What it does. It runs `tools/seat.py session-start` with this session's id.
 The seat command then does one of three things: wakes the seat named in the
 GOODALL_SEAT environment variable, which is how a session is launched as a
-seat; gives back the seat this session already holds; or prints the roster
-and tells the agent to take a seat when the first prompt arrives.
+seat; gives back the seat this session already holds; or, for a session started
+without GOODALL_SEAT, prints the roster and tells the agent it is a
+consulting session (ADR 0042), with what that allows.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
