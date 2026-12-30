@@ -59,15 +59,39 @@ free text.
 ## Installing it
 
 Needs macOS, `git`, and [uv](https://docs.astral.sh/uv/) 0.13.4 or newer.
+To check, run `git --version` and `uv --version`. If uv is missing, uv's
+[installation page](https://docs.astral.sh/uv/getting-started/installation/)
+gives this command for a Mac (or `brew install uv` with Homebrew):
+
+```
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Then open a new Terminal window. If the Mac has no `git`, macOS offers to
+install Apple's Command Line Tools the first time you run it; that offer has
+not been tried for this README.
 
 ```
 git clone https://github.com/lukert33/goodall.git
 uv tool install ./goodall
+goodall report
+```
+
+`goodall report` is the quickest thing to try. It needs no account and no
+setup: it reads the Claude Code, Codex and Antigravity history already on
+this Mac, changes none of it, and shows a summary of your sessions and the
+moments you stepped in, without any prompt or reply. Add `--since
+2026-11-24` to choose the days. What it reads and shows is in
+[docs/analysis/preview-report.md](docs/analysis/preview-report.md).
+
+To set goodall up for real, run:
+
+```
 goodall onboard
 ```
 
 If Terminal says `command not found: goodall`, run `uv tool update-shell`,
-open a new Terminal window, and run `goodall onboard` again.
+open a new Terminal window, and run the command again.
 
 `goodall onboard` opens a page in your browser with two choices:
 
