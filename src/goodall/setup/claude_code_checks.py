@@ -126,7 +126,7 @@ HOOKS_DOCUMENT = "docs/capture/claude-code-hooks.md in goodall's documentation"
 def read_goodall_hook_command(command: str) -> GoodallHookCommand | None:
     """The goodall program and event in one Claude Code hook command, or None when it is not goodall's."""
     hook_command = read_hook_command(command)
-    if hook_command is None or hook_command.for_antigravity:
+    if hook_command is None or hook_command.for_antigravity or hook_command.for_codex:
         return None
     return hook_command
 

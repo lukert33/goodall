@@ -43,6 +43,8 @@ def test_unreadable_hook_input_gives_one_fixed_word_that_holds_none_of_it() -> N
     assert read_hook_input("[1, 2]") == "not_json"
     assert read_hook_input(NESTED_TOO_DEEP) == "not_json"
     assert read_hook_input('{"x": ' + NESTED_TOO_DEEP + "}") == "not_json"
+    # Valid JSON, but Python refuses an integer this long with ValueError.
+    assert read_hook_input('{"x": ' + "9" * 5000 + "}") == "not_json"
     # Without the session id goodall cannot tie the Claude session's
     # transcript to the work block, so the input is of no use to the gate.
     assert read_hook_input(json.dumps({"prompt": "hello"})) == "no_session_id"

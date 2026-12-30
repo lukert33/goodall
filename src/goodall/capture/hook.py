@@ -12,7 +12,9 @@ routes it here, so both paths behave the same.
 run_hook_words hands it to goodall.capture.antigravity_hook, which speaks
 Antigravity's protocol (JSON answers, exit codes ignored). The checks every
 prompt gate shares are decide_gate here, so both apps refuse in the same
-cases and order; what follows describes Claude Code's side.
+cases and order. `goodall hook codex <event>` goes the same way to
+goodall.capture.codex_hook, whose protocol is Claude Code's but whose
+input names a Codex thread. What follows describes Claude Code's side.
 
 Two jobs, by event:
 
@@ -159,6 +161,9 @@ PROMPT_GATE_EVENT = "UserPromptSubmit"
 # Claude Code's.
 ANTIGRAVITY_WORD = hook_commands.ANTIGRAVITY_WORD
 
+# The word after `goodall hook` that means the hook is Codex's.
+CODEX_WORD = hook_commands.CODEX_WORD
+
 # Every event goodall's hooks are installed on (docs/capture/claude-code-hooks.md).
 KNOWN_EVENTS = [PROMPT_GATE_EVENT, "PostToolUse", "Stop", "SessionEnd", "SessionStart"]
 
@@ -257,8 +262,10 @@ def read_hook_fields(text: str | None) -> dict[str, object] | str:
     """The JSON object Claude Code sent, or the hook_problems.INPUT_PROBLEMS word for why there is none.
 
     The only place hook input is parsed. Never raises: input nested too
-    deep for Python's json raises RecursionError, not JSONDecodeError, and
-    is taken as `not_json` like any other input that is not JSON. The word
+    deep for Python's json raises RecursionError, and an integer of more
+    than 4,300 digits raises ValueError, of which JSONDecodeError is one
+    kind; both are taken as `not_json` like any other input that is not
+    JSON. The word
     is fixed, so what is noted holds nothing of the input, which carries
     the person's prompt.
     """
@@ -266,7 +273,7 @@ def read_hook_fields(text: str | None) -> dict[str, object] | str:
         return "empty"
     try:
         fields = json.loads(text)
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):
         return "not_json"
     if not isinstance(fields, dict):
         return "not_json"
@@ -319,14 +326,15 @@ def run_hook_words(words: list[str], terminal: Terminal, clock: Clock) -> int:
 
 
 def run_hook_words_for_app(words: list[str], terminal: Terminal, clock: Clock) -> int:
-    """Handle `goodall hook` with `words` after it, for Claude Code or, after `antigravity`, for Antigravity.
+    """Handle `goodall hook` with `words` after it: for Claude Code, or for Antigravity or Codex after their word.
 
     For Claude Code one word, the event's name, is expected. With none, or
     more than one (a mistake in Claude Code's settings), the event is taken
     from what Claude Code sends instead. `goodall hook antigravity <event>`
-    goes to goodall.capture.antigravity_hook, which speaks Antigravity's protocol;
-    no Claude Code event is called `antigravity`, so the word cannot be
-    mistaken for one. It is imported only then, because it imports this
+    goes to goodall.capture.antigravity_hook, which speaks Antigravity's protocol,
+    and `goodall hook codex <event>` to goodall.capture.codex_hook. No Claude
+    Code event is called `antigravity` or `codex`, so neither word can be
+    mistaken for one. Each is imported only then, because it imports this
     module.
     """
     if len(words) > 0 and words[0] == ANTIGRAVITY_WORD:
@@ -336,6 +344,13 @@ def run_hook_words_for_app(words: list[str], terminal: Terminal, clock: Clock) -
         if len(words) == 2:
             event_name = words[1]
         return run_antigravity_hook(event_name, terminal, clock)
+    if len(words) > 0 and words[0] == CODEX_WORD:
+        from goodall.capture.codex_hook import run_codex_hook
+
+        event_name = None
+        if len(words) == 2:
+            event_name = words[1]
+        return run_codex_hook(event_name, terminal, clock)
     if len(words) != 1:
         return run_hook(None, terminal, clock)
     return run_hook(words[0], terminal, clock)

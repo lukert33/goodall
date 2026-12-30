@@ -55,6 +55,7 @@ def test_a_goodall_hook_command_is_read_as_its_program_and_event(command: str, e
         "",
         "echo goodall hook Stop",
         "goodall hook antigravity Stop",
+        "goodall hook codex Stop",
     ],
 )
 def test_anything_else_is_not_a_goodall_hook_command(command: str) -> None:
