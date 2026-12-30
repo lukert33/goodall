@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install goodall</title>
+<meta name="description" content="How to install goodall on a Mac.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<strong>Goodall</strong>
+<nav><a href="index.html">What it is</a><a href="install.html">Install</a><a href="docs.html">Docs</a></nav>
+</header>
+<main>
+
+<h1>Install goodall</h1>
+<p>Goodall needs macOS, <code>git</code>, and <a href="https://docs.astral.sh/uv/">uv</a> 0.13.4 or newer. From an administrator account:</p>
+<pre><code>git clone https://github.com/lukert33/goodall.git
+uv tool install ./goodall
+goodall onboard</code></pre>
+<p>If Terminal says <code>command not found: goodall</code>, run <code>uv tool update-shell</code>, open a new Terminal window, and run <code>goodall onboard</code> again.</p>
+
+<h2>What onboarding does</h2>
+<p><code>goodall onboard</code> opens a setup page in your browser. It says what goodall does with your work and what it never does, and asks how you want to record:</p>
+<ul>
+<li><strong>An eval account (recommended).</strong> A standard macOS user account used for this eval and nothing else. Goodall shows every change it is about to make before it makes it. macOS asks for the password you sign in to this Mac with; goodall does not see it.</li>
+<li><strong>Try it out.</strong> Record in the account you are in. Nothing is copied until a work block ends. Then goodall copies each conversation with an agent that you used during it, whole, including any part from before the work block.</li>
+</ul>
+<p>A few steps are yours, such as signing in to Claude and allowing macOS permissions. Goodall tells you each one when it comes up, and <code>goodall doctor</code> checks the result.</p>
+
+<h2>More detail</h2>
+<ul>
+<li><a href="https://github.com/lukert33/goodall/blob/main/docs/setup/setup-by-hand.md">Setting up by hand</a></li>
+<li><a href="https://github.com/lukert33/goodall/blob/main/docs/setup/administrator-install.md">The administrator install</a></li>
+<li><a href="https://github.com/lukert33/goodall/blob/main/docs/surfaces/setup-page.md">The setup page</a></li>
+</ul>
+
+</main>
+<footer>
+Goodall is an early prototype, MIT licensed, developed in the open at
+<a href="https://github.com/lukert33/goodall">github.com/lukert33/goodall</a>.
+This site loads no scripts and no trackers.
+</footer>
+</body>
+</html>
