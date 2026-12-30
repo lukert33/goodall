@@ -24,7 +24,8 @@ comment is kept in the file, so a test can read what was posted.
 when none is stored) and for a pull request's inline review comments and
 reviews, kept under `review_comments` and `reviews` in GitHub's REST shape
 and printed one object to a line, as `--jq '.[]'` prints them (checked by
-hand against gh 2.104.0 on 2026-12-08). A file named `gh-api-fails` beside
+hand against gh 2.104.0 on 2026-12-08). A file named `gh-pr-list-fails` makes every `gh pr list` fail.
+A file named `gh-api-fails` beside
 the state makes every `gh api` call fail. Every call is appended to `gh-calls.jsonl` beside the state.
 """
 
@@ -45,6 +46,10 @@ def main(arguments: list[str]) -> int:
     pull_requests = state["pull_requests"]
 
     if arguments[:2] == ["pr", "list"]:
+        # A file named `gh-pr-list-fails` beside the state makes this one call fail, as GitHub being unreachable does.
+        if (state_path.parent / "gh-pr-list-fails").exists():
+            print("HTTP 502: Bad Gateway", file=sys.stderr)
+            return 1
         # Every pull request in the state asked for (open when none), with every field stored; the real `gh`
         # prints only those asked for. `--base <branch>` keeps those whose base is that branch.
         wanted_state = "OPEN"

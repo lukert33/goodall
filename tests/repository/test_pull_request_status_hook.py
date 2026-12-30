@@ -201,6 +201,18 @@ def test_a_stacked_pull_request_merged_into_another_branch_does_not_close_its_is
     assert "not main" in context_of(completed)
 
 
+def test_an_issue_made_for_late_comments_on_a_merged_pull_request_is_not_closed(workspace: Workspace) -> None:
+    # The factory links it to the merged pull request so its comments count as queued (goodall-vx7h).
+    late = issue("goodall-late", PULL_REQUEST_47)
+    late["metadata"] = {"factory_late_comments_on": PULL_REQUEST_47}
+    workspace.set_issues([late])
+    workspace.set_pull_requests({PULL_REQUEST_47: pull_request("MERGED")})
+
+    workspace.run_hook("session-start")
+
+    assert workspace.close_calls() == []
+
+
 def test_issues_with_no_pull_request_link_are_ignored(workspace: Workspace) -> None:
     workspace.set_issues([issue("goodall-acp.1", None), issue("goodall-x", "jira-ABC-1")])
 
