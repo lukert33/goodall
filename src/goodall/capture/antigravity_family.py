@@ -43,6 +43,14 @@ Decisions a reader would otherwise reverse-engineer:
   transcript only after a turn ends, so a conversation stopped mid-turn
   may have its steps in chunks alone. `transcript.jsonl` and its chunks
   are a shortened form of the same steps and are not read.
+- The chunks are one stream cut into pieces of a fixed size (102400 bytes,
+  names of eight digits; joined in name order they equal
+  `transcript_full.jsonl` byte for byte, seen 2026-12-17). A cut can fall
+  in the middle of a step, or of a character, so the chunks are read as
+  one stream, joined before it is split into lines
+  (goodall.capture.source_applications.read_joined_lines). A last chunk
+  that does not end in a newline was taken mid-write: its tail is not a
+  step. The copies are the files as they are, never joined.
 - A conversation is found by its folder in `brain/` or its database in
   `conversations/`; either is enough, so a conversation is not missed
   because one of them has not been written yet. Only names that are a
@@ -76,6 +84,7 @@ from goodall.capture.source_applications import (
     AppFamily,
     FoundAgentSessions,
     file_has_record_inside,
+    joined_files_have_record_inside,
     time_under_key,
 )
 from goodall.capture.verbatim_copies import (
@@ -178,10 +187,35 @@ def has_record_inside(agent_session: AgentSession, started_at: datetime, ended_a
     Raises OSError when a transcript is there but cannot be read, so the
     baseline reports it rather than quietly leaving the conversation out.
     """
-    for record_file in record_files_of(agent_session.folder, agent_session.id):
-        if file_has_record_inside(agent_session.folder / record_file, started_at, ended_at, record_time):
-            return True
-    return False
+    application_folder = agent_session.folder
+    whole_transcript = application_folder / whole_transcript_of(agent_session.id)
+    if file_has_record_inside(whole_transcript, started_at, ended_at, record_time):
+        return True
+    chunk_files = []
+    for chunk_file in chunk_files_of(application_folder, agent_session.id):
+        chunk_files.append(application_folder / chunk_file)
+    return joined_files_have_record_inside(chunk_files, started_at, ended_at, record_time)
+
+
+def whole_transcript_of(conversation: str) -> Path:
+    """Where one conversation's whole transcript is, inside its application folder, whether or not it is there yet."""
+    return Path("brain") / conversation / LOGS_PATH / WHOLE_TRANSCRIPT_NAME
+
+
+def chunk_files_of(application_folder: Path, conversation: str) -> list[Path]:
+    """One conversation's chunks of its whole transcript, inside its application folder, in the order they join.
+
+    Sorted by name, which is their order: Antigravity names them with
+    eight digits. Raises OSError when the chunks' folder is there but
+    cannot be listed.
+    """
+    chunks_folder = Path("brain") / conversation / LOGS_PATH / TRANSCRIPT_CHUNKS_PATH
+    chunk_files, _ = list_files_at(application_folder, chunks_folder)
+    joined_in_order = []
+    for chunk_file in sorted(chunk_files):
+        if chunk_file.suffix == ".jsonl":
+            joined_in_order.append(chunk_file)
+    return joined_in_order
 
 
 def record_files_of(application_folder: Path, conversation: str) -> list[Path]:
@@ -189,15 +223,12 @@ def record_files_of(application_folder: Path, conversation: str) -> list[Path]:
 
     The whole transcript is named whether or not it is there yet; the
     chunks are those found, sorted. Raises OSError when the chunks' folder
-    is there but cannot be listed.
+    is there but cannot be listed. Trap: a step may be cut across two
+    chunks, so a caller that reads each chunk by itself misses it; read
+    them with read_joined_lines (goodall-p3kk moves the preview timeline,
+    this function's last caller, to that).
     """
-    logs_folder = Path("brain") / conversation / LOGS_PATH
-    record_files = [logs_folder / WHOLE_TRANSCRIPT_NAME]
-    chunk_files, _ = list_files_at(application_folder, logs_folder / TRANSCRIPT_CHUNKS_PATH)
-    for chunk_file in sorted(chunk_files):
-        if chunk_file.suffix == ".jsonl":
-            record_files.append(chunk_file)
-    return record_files
+    return [whole_transcript_of(conversation), *chunk_files_of(application_folder, conversation)]
 
 
 def record_time(line: bytes) -> datetime | None:

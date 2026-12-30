@@ -63,8 +63,11 @@ unexplained.
   (`source-applications.md`). From each conversation's whole transcript
   (`brain/<id>/.system_generated/logs/transcript_full.jsonl`) and its
   chunks (`chunks/transcript_full/*.jsonl` beside it) it reads each step's
-  `created_at`, and nothing else. An application folder that is a symbolic
-  link is not followed, and is named in a warning.
+  `created_at`, and nothing else. The chunks are read as one stream,
+  joined in name order before they are split into lines, since a step can
+  be cut across two of them; a last chunk that does not end in a newline
+  was taken mid-write, and its tail is not a step. An application folder
+  that is a symbolic link is not followed, and is named in a warning.
 - Git, asked which repository each session's or thread's folder belongs to.
 - Goodall's local settings, for the log directory alone, and the records
   in its `goodall-started-sessions/` folder, which name the agent sessions

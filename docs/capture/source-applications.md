@@ -190,6 +190,16 @@ content. Two conversations held 175 steps.
   conversation belongs to a work block, from the whole transcript and from
   its chunks, because `agy` writes the whole transcript only after a turn
   ends.
+- **The chunks are one stream cut into pieces.** Every piece of
+  `chunks/transcript_full/` but the last is 102400 bytes, named with eight digits
+  (`00000000.jsonl`), and joined in name order they equal
+  `transcript_full.jsonl` byte for byte (seen 2026-12-17). A cut can fall in
+  the middle of a step, or of a character, so goodall joins the chunks'
+  bytes before it splits them into lines. When any chunk was changed at or
+  after a work block began, all of them are read, since a step inside it
+  may begin in an earlier chunk. A last chunk that does not end in a
+  newline was copied mid-write, and its tail is not a step. The copies are
+  the chunk files as they are.
 
 ### What the Antigravity record is known to lack
 

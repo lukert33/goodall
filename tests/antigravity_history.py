@@ -83,3 +83,29 @@ def write_antigravity_conversation(
     if in_chunks_only:
         return write_lines(logs / "chunks" / "transcript_full" / "0.jsonl", lines, max(moments))
     return write_lines(logs / "transcript_full.jsonl", lines, max(moments))
+
+
+def write_antigravity_chunks(
+    home: Path,
+    pieces: list[bytes],
+    last_written_at: datetime,
+    conversation: str = CONVERSATION,
+    application_folder_name: str = "antigravity-cli",
+) -> None:
+    """Write a conversation as chunk files alone, one for each piece, named with eight digits in order.
+
+    Antigravity cuts its chunks at a fixed size, so a piece may end in the
+    middle of a step, or of a character.
+    """
+    chunks_folder = logs_folder(home, conversation, application_folder_name) / "chunks" / "transcript_full"
+    chunks_folder.mkdir(parents=True, exist_ok=True)
+    for number, piece in enumerate(pieces):
+        chunk_file = chunks_folder / f"{number:08d}.jsonl"
+        chunk_file.write_bytes(piece)
+        os.utime(chunk_file, (last_written_at.timestamp(), last_written_at.timestamp()))
+
+
+def step_bytes(moment: datetime) -> bytes:
+    """One step as Antigravity writes it, with its content's non-ASCII characters left unescaped."""
+    step = {"step_index": 0, "source": "USER_EXPLICIT", "created_at": created_at_text(moment), "content": "Café"}
+    return json.dumps(step, ensure_ascii=False).encode("utf-8") + b"\n"
